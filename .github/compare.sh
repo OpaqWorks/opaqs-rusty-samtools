@@ -5,18 +5,22 @@ if [ "$1" != "-one" ]; then
   export REF=$(realpath "$1") NEW=$(realpath "$2"); T=$(realpath "$3"); export SEED=$(dirname "$REF")/seed.so
   LOG=$(mktemp)
   { find "$T" \( -name '*.sam' -o -name '*.bam' -o -name '*.cram' \) -size -2000k | sort
-    find "$T" -name '*.fa' | sort; echo usage; } | xargs -d '\n' -P 4 -n 1 bash "$0" -one > "$LOG"
-  grep -av '^same' "$LOG"
+    find "$T" -name '*.fa' | sort; echo usage; } | xargs -d '\n' -P 3 -n 1 bash "$0" -one | tee "$LOG" | grep -av --line-buffered '^same'
   n() { grep -ac "^$1" "$LOG"; }
-  echo "same: $(n same)  different: $(n DIFFERENT)  different as documented: $(n DOCUMENTED)  samtools crashed: $(n CRASH)  too long: $(n LONG)  (same and ended well: $(n 'same 0'))"
+  echo "same: $(n same)  different: $(n DIFFERENT)  different as documented: $(n DOCUMENTED)  samtools crashed: $(n CRASH)  too long: $(n LONG)  skipped: $(n SKIPPED)  (same and ended well: $(n 'same 0'))"
   [ "$(n same)" -gt 1000 ] && [ "$(n DIFFERENT)" = 0 ]; exit
 fi
 f=$2; W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+echo "at $f, $(free -m 2> /dev/null | awk '/^Mem/{print $7}') MB free"
 one() {
   local a b
-  (cd "$W" && { [ ! -f "$SEED" ] || export LD_PRELOAD=$SEED; } && timeout 10 "$REF" "$@") 2> "$W/r.err" < /dev/null | head -c 20000000 > "$W/r.out"; a=${PIPESTATUS[0]}
-  (cd "$W" && timeout 10 "$NEW" "$@") 2> "$W/n.err" < /dev/null | head -c 20000000 > "$W/n.out"; b=${PIPESTATUS[0]}
-  if [ "$a" = 124 ] || [ "$b" = 124 ]; then echo "LONG: $* ($a, $b)"; return; fi
+  # a contig so long that both programs want 32 GB (targetcut) or many (consensus): the runner has 16,
+  # and the system then ends this script too
+  case "$1 ${*: -1}" in "targetcut "*/longref3*|"consensus "*/longref3*) echo "SKIPPED: $*"; return;; esac
+  (cd "$W" && { [ ! -f "$SEED" ] || export LD_PRELOAD=$SEED; } && ulimit -t 10 && "$REF" "$@") 2> "$W/r.err" < /dev/null | head -c 20000000 > "$W/r.out"; a=${PIPESTATUS[0]}
+  (cd "$W" && ulimit -t 10 && "$NEW" "$@") 2> "$W/n.err" < /dev/null | head -c 20000000 > "$W/n.out"; b=${PIPESTATUS[0]}
+  # more than 10 seconds of computing: the kernel ends it (SIGXCPU, SIGKILL)
+  if [[ "$a" = 152 || "$a" = 137 || "$b" = 152 || "$b" = 137 ]]; then echo "LONG: $* ($a, $b)"; return; fi
   if [ "$a" -ge 132 ] && [ "$a" -le 139 ]; then echo "CRASH: $* ($a, $b)"; return; fi
   # (a runner ignores SIGPIPE: with the output cut here the exit status says nothing)
   if [ "$(stat -c %s "$W/r.out")" = 20000000 ] && cmp -s "$W/r.out" "$W/n.out"; then echo "same cut"; return; fi
