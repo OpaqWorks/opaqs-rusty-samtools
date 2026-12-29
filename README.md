@@ -71,7 +71,7 @@ Compared with samtools 1.25 for Windows on one PC (Core i9-9900K), less time is 
 | `sort` | -4 % | -15 % |
 | `index` | -3 % | -45 % |
 | `view` to SAM | -5 % | **+13 %** |
-| `view -C` (write CRAM) | -9 % | +2 % |
+| `view -C` (write CRAM) | -9 % | about 0 % |
 
 Short runs on files of 26 to 116 MB, versions 1.0.0 and 1.0.1, `view` to SAM
 and CRAM writing 1.0.4. A `sort -n` of a 7 GB BAM with two threads took 540 s, samtools 574 s.
@@ -83,24 +83,26 @@ gcc `-O2`, libdeflate), less time is better:
 
 | Command | 1 thread, CPU time | `-@ 4`, elapsed time |
 |---|---|---|
-| `consensus` | -51 % | -57 % |
-| `stats` | -44 % | -53 % |
-| `mpileup -B` | -35 % | (no threads) |
-| `sort -n` | -17 % | -6 % |
-| `view -b` | -4 % | -4 % |
-| `flagstat` | -2 % | -19 % |
-| `index` | -1 % | -19 % |
-| `markdup` | -1 % | -5 % |
-| `fastq` | -2 % | -5 % |
-| `sort` | +2 % | +4 % |
-| `view -C` (write CRAM) | -7 % | +5 % |
-| `view` to SAM | -1 % | **+16 %** |
-| `view -c` of a CRAM | -35 % | **+34 %** |
+| `consensus` | -50 % | -56 % |
+| `stats` | -30 % | -37 % |
+| `mpileup -B` | -28 % | (no threads) |
+| `sort -n` | -23 % | -7 % |
+| `markdup` | -5 % | -5 % |
+| `flagstat` | 0 % | -14 % |
+| `index` | 0 % | -14 % |
+| `view -b` | -2 % | 0 % |
+| `fastq` | +5 % | -7 % |
+| `sort` | -1 % | +5 % |
+| `view -C` (write CRAM) | -5 % | **+11 %** |
+| `view` to SAM | +2 % | **+15 %** |
+| `view -c` of a CRAM | -19 % | **+54 %** |
 
-Version 1.0.3, 1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup`
-and `consensus` on
-half a megabase), median of 7 runs with each program in turn, files in memory, on GitHub's shared
-machines with 4 cores (AMD EPYC). `.github/speed.sh` repeats the measurement.
+Version 1.0.4, 1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup` and
+`consensus` on half a megabase), median of 7 runs with each program in turn, files in memory, on
+GitHub's shared machines with 4 cores (this time Intel Xeon 8370C, for the sorts, `markdup` and
+`fastq` AMD EPYC 9V74). From one machine to another the same comparison moves by 5 to 20 points:
+on AMD, CRAM writing was at +5 % and counting a CRAM at +34 % (version 1.0.3).
+`.github/speed.sh` repeats the measurement.
 
 ## Installing
 
