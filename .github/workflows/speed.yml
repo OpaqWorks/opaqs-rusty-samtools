@@ -35,8 +35,8 @@ jobs:
           ./samtools version | grep -iE '^samtools|HTSlib compilation|deflate|CFLAGS' | sort -u
       - name: The released Linux package of this program
         run: |
-          curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R6/OpaqsRustySamtools-1.25-R6-linux-x86_64.tar.gz | tar -xz
-          cd OpaqsRustySamtools-1.25-R6 && sha256sum -c SHA256SUMS.txt
+          curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R7/OpaqsRustySamtools-1.25-R7-linux-x86_64.tar.gz | tar -xz
+          cd OpaqsRustySamtools-1.25-R7 && sha256sum -c SHA256SUMS.txt
       - name: The program of this branch, as tested
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,4 +53,4 @@ jobs:
           $S collate -@ 4 -o mix.bam in.bam; $S fixmate -@ 4 -m mix.bam f.bam; $S sort -@ 4 -o mate.bam f.bam; rm f.bam
           $S view -@ 4 -C -T ref.fa -o in.cram in.bam; $S view -c in.bam; ls -l; df -h /dev/shm | tail -1; lscpu | grep -E 'Model name|^CPU\(s\)'
       - name: Measure
-        run: bash .github/speed.sh "$PWD/samtools-1.25/samtools" "$PWD/OpaqsRustySamtools-1.25-R6/OpaqsRustySamtools" "$PWD/new/OpaqsRustySamtools" /dev/shm/w ${{ matrix.group }}
+        run: bash .github/speed.sh "$PWD/samtools-1.25/samtools" "$PWD/OpaqsRustySamtools-1.25-R7/OpaqsRustySamtools" "$PWD/new/OpaqsRustySamtools" /dev/shm/w ${{ matrix.group }}
