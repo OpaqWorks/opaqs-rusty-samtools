@@ -70,11 +70,13 @@ Compared with samtools 1.25 for Windows on one PC (Core i9-9900K), less time is 
 | `flagstat` | -10 % | -46 % |
 | `sort` | -4 % | -15 % |
 | `index` | -3 % | -45 % |
-| `view` to SAM | -5 % | **+13 %** |
-| `view -C` (write CRAM) | -9 % | about 0 % |
+| `view -b` of a CRAM | -13 % | -23 % |
+| `view -c` of a CRAM | -12 % | -13 % |
+| `view -C` (write CRAM) | -9 % | -17 % |
+| `view` to a SAM file | -1 % | **+16 %** |
 
-Short runs on files of 26 to 116 MB, versions 1.0.0 and 1.0.1, `view` to SAM
-and CRAM writing 1.0.4. A `sort -n` of a 7 GB BAM with two threads took 540 s, samtools 574 s.
+Short runs on files of 26 to 116 MB; the last four rows are version 1.0.5, the others 1.0.0 and
+1.0.1. A `sort -n` of a 7 GB BAM with two threads took 540 s, samtools 574 s.
 
 ## Speed on Linux
 
@@ -83,26 +85,28 @@ gcc `-O2`, libdeflate), less time is better:
 
 | Command | 1 thread, CPU time | `-@ 4`, elapsed time |
 |---|---|---|
-| `consensus` | -50 % | -56 % |
-| `stats` | -30 % | -37 % |
-| `mpileup -B` | -28 % | (no threads) |
-| `sort -n` | -23 % | -7 % |
-| `markdup` | -5 % | -5 % |
-| `flagstat` | 0 % | -14 % |
-| `index` | 0 % | -14 % |
-| `view -b` | -2 % | 0 % |
-| `fastq` | +5 % | -7 % |
-| `sort` | -1 % | +5 % |
-| `view -C` (write CRAM) | -5 % | **+11 %** |
-| `view` to SAM | +2 % | **+15 %** |
-| `view -c` of a CRAM | -19 % | **+54 %** |
+| `consensus` | -51 % | -57 % |
+| `stats` | -34 % | -39 % |
+| `mpileup -B` | -35 % | (no threads) |
+| `view -b` of a CRAM, not compressed | -11 % | -19 % |
+| `flagstat` | -4 % | -18 % |
+| `index` | -4 % | -18 % |
+| `fastq` | +2 % | -12 % |
+| `depth` | -2 % | -11 % |
+| `view -C` (write CRAM) | -9 % | -9 % |
+| `view` to SAM | -7 % | -9 % |
+| `sort -n` | -19 % | -8 % |
+| `markdup` | -8 % | -5 % |
+| `view -b` | -6 % | -4 % |
+| `view -c` of a CRAM | -33 % | -3 % |
+| `sort` | -4 % | -1 % |
 
-Version 1.0.4, 1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup` and
-`consensus` on half a megabase), median of 7 runs with each program in turn, files in memory, on
-GitHub's shared machines with 4 cores (this time Intel Xeon 8370C, for the sorts, `markdup` and
-`fastq` AMD EPYC 9V74). From one machine to another the same comparison moves by 5 to 20 points:
-on AMD, CRAM writing was at +5 % and counting a CRAM at +34 % (version 1.0.3).
-`.github/speed.sh` repeats the measurement.
+Version 1.0.5, 1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup`,
+`consensus` and `depth` on half a megabase), median of 7 runs with each program in turn, files in
+memory, on GitHub's shared machines with 4 cores (this time Intel Xeon 6975P-C; `consensus`,
+`mpileup`, `depth` and the reading of CRAM on AMD EPYC 9V74). From one machine to another the same
+comparison moves by 5 to 20 points: on an AMD EPYC 9V45 `view` to SAM was at -1 % and `sort` at
++3 %. `.github/speed.sh` repeats the measurement.
 
 ## Installing
 
