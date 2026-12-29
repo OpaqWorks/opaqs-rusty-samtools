@@ -1613,18 +1613,49 @@ fn append_uint(v: &mut Vec<u8>, i: i32) {
     push_decimal(v, i as u32);
 }
 
-static WHINGED_1: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static WHINGED_2: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Which of its two warnings `cram_decode_seq` has given.
+struct Whinged([std::sync::atomic::AtomicBool; 2]);
+
+impl Whinged {
+    const fn none() -> Self {
+        Self([const { std::sync::atomic::AtomicBool::new(false) }; 2])
+    }
+
+    /// Was it given before? `worker`: it is not given now either.
+    fn before(&self, which: usize, worker: bool) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        if worker {
+            self.0[which].load(Relaxed)
+        } else {
+            self.0[which].swap(true, Relaxed)
+        }
+    }
+}
+
+#[cfg(not(test))]
+static WHINGED: Whinged = Whinged::none();
+
+// the unit tests are many runs in one process, side by side: each reader has its own
+#[cfg(test)]
+thread_local!(static WHINGED: Whinged = const { Whinged::none() });
+
+/// A test begins what is a run of its own.
+#[cfg(test)]
+pub(super) fn a_new_run() {
+    WHINGED.with(|w| {
+        for f in &w.0 {
+            f.store(false, std::sync::atomic::Ordering::Relaxed);
+        }
+    });
+}
 
 /// Once in a run. What a worker says is never heard: it leaves the once to the reader, who
 /// then decodes the slice.
-fn whinge(flag: &std::sync::atomic::AtomicBool, worker: bool, log: &mut Log<'_>) {
-    use std::sync::atomic::Ordering::Relaxed;
-    let said = if worker {
-        flag.load(Relaxed)
-    } else {
-        flag.swap(true, Relaxed)
-    };
+fn whinge(which: usize, worker: bool, log: &mut Log<'_>) {
+    #[cfg(not(test))]
+    let said = WHINGED.before(which, worker);
+    #[cfg(test)]
+    let said = WHINGED.with(|w| w.before(which, worker));
     if !said {
         log.warning(
             "cram_decode_seq",
@@ -1819,7 +1850,7 @@ fn decode_seq(
             let frag = pos - seq_pos;
             if have_ref {
                 if ref_pos + i64::from(frag) > rlen_hdr {
-                    whinge(&WHINGED_1, worker, log);
+                    whinge(0, worker, log);
                     let rlen = (rlen_hdr - ref_pos) as i32;
                     if rlen > 0 {
                         if ref_pos + i64::from(rlen) > ref_end {
@@ -2301,7 +2332,7 @@ fn decode_seq(
         let rest = len - seq_pos + 1;
         if have_ref {
             if ref_pos + i64::from(rest) > rlen_hdr {
-                whinge(&WHINGED_2, worker, log);
+                whinge(1, worker, log);
                 let rlen = (rlen_hdr - ref_pos) as i32;
                 if rlen > 0 {
                     if ref_pos + i64::from(rlen) > ref_end {

@@ -259,6 +259,7 @@ fn a_reference_that_cannot_be_made_is_no_work_for_a_worker() {
 
 /// Everything a reader gets and says; `fields`: `required_fields`.
 fn reads(dir: &Path, fields: Option<i64>, threads: i32, seek: bool) -> String {
+    crate::cram::decode::a_new_run();
     let mut said = Vec::new();
     let mut calls = String::new();
     {
