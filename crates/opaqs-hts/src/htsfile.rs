@@ -8,6 +8,7 @@
 //! [`crate::samout`] and [`crate::cram::write`].
 //! Text input may come gzip-, BGZF- or xz-compressed (xz is detected by a peek through the
 //! decoder, `decompress_peek_xz`; reading it then fails as htslib's `hts_getline` does).
+use crate::bgzf_mt::{Buffer, Buffers};
 use crate::bgzfio::{BgzfReader, BgzfWriter, decompress_peek_gz};
 use crate::fastq::FastqState;
 use crate::header::{Hrecs, SamHdr, warn_if_known_stderr};
@@ -949,6 +950,42 @@ impl<'a> HtsFile<'a> {
         (r, if r >= 0 { b.endpos() } else { 0 })
     }
 
+    /// The records will be asked for with [`HtsFile::read1_in_block`]: the workers prepare
+    /// for it.
+    pub fn mark_records(&mut self) {
+        if self.format.format == Format::Bam
+            && let Stream::Bgzf(b) = &mut self.stream
+        {
+            b.mark_records();
+        }
+    }
+
+    /// [`HtsFile::read1`] when the next record is one that becomes a line of SAM text as it
+    /// lies in its block: its `core` in `b`, whose data are empty, and where it lies, for
+    /// [`crate::samout::SamOut::write1_in_block`]. `None`: nothing happened.
+    #[inline]
+    pub fn read1_in_block(&mut self, h: &SamHdr, b: &mut Bam1) -> Option<(i32, InBlock)> {
+        let Stream::Bgzf(bg) = &mut self.stream else {
+            return None;
+        };
+        if !bg.marked() {
+            return None;
+        }
+        let from = bg.block_at_hand()?.1 + 4 + 32;
+        let (r, _) = self.read1_in_place::<false>(h, b)?;
+        // (the length counts its own 4 bytes)
+        let to = from - 36 + r as usize;
+        Some((r, InBlock { from, to }))
+    }
+
+    /// The block the last [`InBlock`] is in.
+    pub(crate) fn block_at_hand(&self) -> Option<(&Buffer, &Buffers)> {
+        let Stream::Bgzf(bg) = &self.stream else {
+            return None;
+        };
+        bg.block_at_hand().map(|(b, _, home)| (b, home))
+    }
+
     /// The next record of a BAM without its data, or (with `NAME`) with no more of it than
     /// the name, and its `bam_endpos`. `None`, and nothing happened, when there is more to
     /// it than that.
@@ -1557,6 +1594,13 @@ fn read_grow(fp: &mut BgzfReader<'_>, data: &mut Vec<u8>, n: usize, log: &mut Lo
     true
 }
 
+/// Where a record's data lie in the block the reader has at hand: from the name on.
+#[derive(Debug, Clone, Copy)]
+pub struct InBlock {
+    pub(crate) from: usize,
+    pub(crate) to: usize,
+}
+
 /// An ordinary record: what [`bam_read1`] makes of its first 32 bytes, without a look at
 /// anything but the length and the end of its name and its CIGAR.
 struct Ordinary {
@@ -1626,6 +1670,35 @@ fn ordinary(rec: &[u8]) -> Option<Ordinary> {
         l_qname,
         rlen,
     })
+}
+
+/// Where the records start in the bytes of a BGZF block that [`bam_read1`] takes as they are
+/// and that become a line of SAM text without a word, each of them all in the block and with
+/// more behind it. The block is taken to begin with a record, as those of samtools do. If it
+/// does not the walk ends soon; but what is said of a place holds for the bytes there, however
+/// the walk came to it.
+pub(crate) fn plain_records(block: &[u8]) -> Vec<u16> {
+    let mut v = Vec::with_capacity(256);
+    let mut at = 0;
+    while let Some((len, rest)) = block.get(at..).and_then(<[u8]>::split_first_chunk::<4>) {
+        let len = u32::from_le_bytes(*len) as usize;
+        if len >= rest.len() {
+            break;
+        }
+        let rec = &rest[..len];
+        let Ok(here) = u16::try_from(at) else {
+            break;
+        };
+        if let Some(o) = ordinary(rec) {
+            let seq = o.core.l_qseq as usize;
+            let aux = 32 + o.l_qname + 4 * o.core.n_cigar as usize + seq.div_ceil(2) + seq;
+            if rec.get(aux..).is_some_and(crate::sam_mt::tags_format) {
+                v.push(here);
+            }
+        }
+        at += 4 + len;
+    }
+    v
 }
 
 /// `bam_read1`: `4 + block_len`, -1 at end of file, -2 truncated, -3/-4 invalid.

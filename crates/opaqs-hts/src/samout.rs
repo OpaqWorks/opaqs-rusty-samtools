@@ -16,11 +16,11 @@ use crate::cram::write::CramWriter;
 use crate::fastq::{FastqError, FastqState};
 use crate::header::SamHdr;
 use crate::hfile::HFileW;
-use crate::htsfile::{HTS_IDX_DELIM, bam_write1};
+use crate::htsfile::{HTS_IDX_DELIM, HtsFile, InBlock, bam_write1};
 use crate::idxbuild::{IdxBuild, adjust_csi_settings};
 use crate::index::IdxFmt;
 use crate::log::{Errno, Log};
-use crate::record::{BAM_FUNMAP, Bam1};
+use crate::record::{BAM_FUNMAP, Bam1, Core};
 use crate::sam::sam_format1;
 use crate::sam_mt::{FormatBehind, Taken};
 use crate::tpool::Pool;
@@ -524,6 +524,30 @@ impl<'a> SamOut<'a> {
             return Err(e);
         }
         Ok(())
+    }
+
+    /// Can the next record come as an [`InBlock`]? Only when workers make SAM text of it.
+    #[inline]
+    pub fn takes_blocks(&self) -> bool {
+        self.idx.is_none() && self.lines.as_ref().is_some_and(|l| !l.has_failed())
+    }
+
+    /// [`SamOut::write1`] of a record that `inp` has given with [`HtsFile::read1_in_block`],
+    /// before `inp` reads on. [`SamOut::takes_blocks`] was asked before that. The `core` may
+    /// have been changed in what the line shows of it: flags and mapping quality.
+    pub fn write1_in_block(
+        &mut self,
+        h: &SamHdr,
+        core: &Core,
+        (inp, at): (&HtsFile<'_>, InBlock),
+    ) -> Result<(), Option<Errno>> {
+        let (Some(l), Some(block)) = (&mut self.lines, inp.block_at_hand()) else {
+            return Err(Some(Errno::Inval));
+        };
+        match l.push_in_block(h, core, block, at) {
+            Taken::Sent => self.collect(false).map_err(Some),
+            _ => Ok(()),
+        }
     }
 
     /// Waits until the blocks and lines filled so far are written. For the end of a

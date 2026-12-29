@@ -163,6 +163,10 @@ fn worker(s: &Shared) {
 struct Inner {
     shared: Arc<Shared>,
     threads: usize,
+    /// One thread more that reads and writes files, and computes nothing, when there are
+    /// processors enough. (htslib has one for each file: `bgzf_mt_reader`,
+    /// `sam_dispatcher_write`.)
+    files_thread: Option<Pool>,
     /// The readers and the writers at work on this pool.
     files: [AtomicUsize; 2],
     /// What the readers have in flight beyond their shares ([`Seat::ask_for_more`]).
@@ -272,7 +276,13 @@ impl Pool {
     pub fn new(n: i32) -> Option<Self> {
         let n = usize::try_from(n).ok().filter(|&n| n > 0)?;
         let threads = n.min(MAX_THREADS);
-        Some(Self(Arc::new(Inner {
+        let processors = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let files_thread = (processors > threads + 1).then(|| Self::with(1, false, None));
+        Some(Self::with(threads, processors > threads, files_thread))
+    }
+
+    fn with(threads: usize, room: bool, files_thread: Option<Self>) -> Self {
+        Self(Arc::new(Inner {
             shared: Arc::new(Shared {
                 q: Mutex::new(Queue {
                     jobs: VecDeque::new(),
@@ -283,12 +293,13 @@ impl Pool {
                     stop: false,
                 }),
                 more: Condvar::new(),
-                room: std::thread::available_parallelism().is_ok_and(|n| n.get() > threads),
+                room,
             }),
             threads,
+            files_thread,
             files: [AtomicUsize::new(0), AtomicUsize::new(0)],
             lent: AtomicUsize::new(0),
-        })))
+        }))
     }
 
     /// The number of threads asked for (at most [`MAX_THREADS`]).
@@ -313,6 +324,18 @@ impl Pool {
         F: FnOnce() -> T + Send + 'static,
     {
         self.submit_to(f, true)
+    }
+
+    /// The same for a closure that reads or writes a file on disk and does little else.
+    pub(crate) fn submit_file<T, F>(&self, f: F) -> Ticket<T>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
+        match &self.0.files_thread {
+            Some(p) => p.submit(f),
+            None => self.submit_input(f),
+        }
     }
 
     fn submit_to<T, F>(&self, f: F, input: bool) -> Ticket<T>

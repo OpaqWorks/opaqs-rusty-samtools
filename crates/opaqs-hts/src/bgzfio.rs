@@ -10,7 +10,7 @@
 //! bytes and the block payload boundaries are identical, the deflate streams are not. BGZF
 //! blocks are inflated with libdeflate's decisions, damaged ones included (ledger D7,
 //! [`crate::ldinflate`]).
-use crate::bgzf_mt::{ReadAhead, WriteBehind};
+use crate::bgzf_mt::{Buffer, Buffers, ReadAhead, WriteBehind, own};
 use crate::header::SamHdr;
 use crate::hfile::HFile;
 use crate::ldinflate::{AHEAD, Inflater, WINDOW, window};
@@ -61,7 +61,7 @@ pub struct BgzfReader<'a> {
     gz: Option<Gz>,
     /// `uncompressed_block`: the first `BGZF_MAX_BLOCK_SIZE` bytes, and the room behind them
     /// that the inflater asks for.
-    block: Box<[u8; WINDOW]>,
+    block: Buffer,
     inflater: Inflater,
     pub block_offset: usize,
     pub block_length: usize,
@@ -250,7 +250,7 @@ impl<'a> BgzfReader<'a> {
             is_compressed,
             is_gzip,
             gz: None,
-            block: window(),
+            block: window().into(),
             inflater: Inflater::new(),
             block_offset: 0,
             block_length: 0,
@@ -282,6 +282,29 @@ impl<'a> BgzfReader<'a> {
         if let Some(ra) = &mut self.ahead {
             ra.parse_lines();
         }
+    }
+
+    /// The file is a BAM and SAM text will be made of it: the workers, if there are any,
+    /// mark its records for [`BgzfReader::marked`].
+    pub(crate) fn mark_records(&mut self) {
+        if let Some(ra) = &mut self.ahead {
+            ra.mark_records();
+        }
+    }
+
+    /// Whether the record that starts here is one the workers have marked
+    /// ([`crate::htsfile::plain_records`]).
+    #[inline]
+    pub(crate) fn marked(&mut self) -> bool {
+        let at = (self.block_address, self.block_offset);
+        at.1 < self.block_length && self.ahead.as_mut().is_some_and(|ra| ra.is_marked(at))
+    }
+
+    /// The bytes of the block at hand, the offset in it, and where the buffer goes when it
+    /// is done with (with worker threads only).
+    pub(crate) fn block_at_hand(&self) -> Option<(&Buffer, usize, &Buffers)> {
+        let home = self.ahead.as_ref()?.home();
+        Some((&self.block, self.block_offset, home))
     }
 
     /// The record of the next line, when a worker has parsed it: then the reader stands
@@ -339,7 +362,7 @@ impl<'a> BgzfReader<'a> {
             let end = (out_pos + GZIP_OUT_STEP).min(BGZF_MAX_BLOCK_SIZE);
             let r = gz.d.decompress(
                 &gz.inbuf[gz.in_pos..gz.in_len],
-                &mut self.block[out_pos..end],
+                &mut own(&mut self.block)[out_pos..end],
                 FlushDecompress::Sync,
             );
             gz.in_pos += (gz.d.total_in() - bi) as usize;
@@ -380,7 +403,10 @@ impl<'a> BgzfReader<'a> {
         }
         let mut block_address = self.hf.tell();
         if !self.is_compressed {
-            match self.hf.read(&mut self.block[..BGZF_MAX_BLOCK_SIZE]) {
+            match self
+                .hf
+                .read(&mut own(&mut self.block)[..BGZF_MAX_BLOCK_SIZE])
+            {
                 Err(e) => {
                     log.error(
                         "bgzf_read_block",
@@ -438,7 +464,7 @@ impl<'a> BgzfReader<'a> {
             // read step by step below, from the same address
             let room = BLOCK_HEADER_LENGTH + AHEAD;
             if let Some((len, data)) = self.hf.peek_unit(BLOCK_HEADER_LENGTH, block_len, room) {
-                let r = inflate_block(data, len, &mut self.block, &mut self.inflater, log);
+                let r = inflate_block(data, len, own(&mut self.block), &mut self.inflater, log);
                 self.hf.skip(len);
                 match r {
                     Ok(0) => {
@@ -552,7 +578,7 @@ impl<'a> BgzfReader<'a> {
                 self.errcode |= BGZF_ERR_IO;
                 return -1;
             }
-            let (block, d) = (&mut self.block, &mut self.inflater);
+            let (block, d) = (own(&mut self.block), &mut self.inflater);
             let c = match inflate_block(&cblock, block_length, block, d, log) {
                 Ok(c) => c,
                 Err(code) => {

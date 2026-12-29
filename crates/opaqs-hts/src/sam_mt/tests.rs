@@ -407,3 +407,119 @@ fn a_failed_write_of_a_worker_is_told() {
         assert_eq!(std::fs::read(&path).expect("read"), b"old");
     }
 }
+
+/// `view` of the BAM at `path`, with the way through the blocks where it is open: the result
+/// of every call and what was said, the text, and how many records went that way.
+fn text_of_bam(path: &str, out: &str, pool: Option<&Pool>) -> (String, Vec<u8>, usize) {
+    let mut said = Vec::new();
+    let mut in_blocks = 0;
+    {
+        let mut log = Log::new(&mut said);
+        let mut inp = HtsFile::open(path, None, None, &mut log).expect("open");
+        inp.set_threads(pool);
+        let mut h = inp.hdr_read(&mut log).expect("header");
+        let f = OutFmt {
+            format: "sam".into(),
+            pool: pool.cloned(),
+            ..OutFmt::default()
+        };
+        let mut o = SamOut::open(out, "w", &f, None, 4096, &mut log).expect("open");
+        o.hdr_write_log(&h, &mut log).expect("header");
+        inp.mark_records();
+        let mut b = Bam1::default();
+        for i in 0.. {
+            // some are passed over, as a filter does
+            let wanted = |c: &Core| i % 90 < 80 && c.qual != 3;
+            let w = if o.takes_blocks()
+                && let Some((r, at)) = inp.read1_in_block(&h, &mut b)
+            {
+                assert!(r > 0 && b.data.is_empty());
+                in_blocks += 1;
+                if wanted(&b.core) {
+                    b.core.flag |= 1024;
+                    o.write1_in_block(&h, &b.core, (&inp, at))
+                } else {
+                    Ok(())
+                }
+            } else {
+                let r = inp.read1(&mut h, &mut b, &mut log);
+                if r < 0 {
+                    log.warning("read", format!("{i} {r}"));
+                    break;
+                }
+                b.core.flag |= u16::from(wanted(&b.core)) * 1024;
+                if wanted(&b.core) {
+                    o.write1(&h, &b, &mut log)
+                } else {
+                    Ok(())
+                }
+            };
+            if w.is_err() {
+                log.warning("write", format!("{i} {w:?}"));
+                break;
+            }
+        }
+        let c = o.close_log(&mut log);
+        log.warning("close", format!("{c}"));
+    }
+    let said = String::from_utf8_lossy(&said).into_owned();
+    (said, std::fs::read(out).expect("file"), in_blocks)
+}
+
+/// Records that go from their block to the text without being copied make the same text, with
+/// the same failures at the same places, however the blocks are cut and whatever is wrong.
+#[test]
+fn records_go_from_their_blocks_to_the_text() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let name = |n: &str| dir.path().join(n).to_str().expect("name").to_owned();
+    let (bam, sam) = (name("x.bam"), name("x.sam"));
+    let mut h = header();
+    let mut ways = [0usize; 4];
+    for round in 0..rounds() {
+        let mut r = Rng(0x7e_11ab + round * 15_485_863);
+        let n = 1 + r.below(3000);
+        let recs: Vec<Bam1> = (0..n).map(|i| record(&mut r, &mut h, i)).collect();
+        // as it was written, cut into blocks at any place, and damaged besides; and written
+        // with records in it that are not sound
+        for (kind, ways) in ways.iter_mut().enumerate() {
+            let mut recs = recs.clone();
+            if kind == 3 {
+                for _ in 0..=r.below(2) {
+                    let b = &mut recs[r.below(n)];
+                    if r.below(2) == 0 {
+                        b.data.extend_from_slice(b"XXQ1");
+                    } else {
+                        let sound = b.clone();
+                        damage(&mut r, b);
+                        // (a name shorter than its padding no reader lets through)
+                        if b.core.l_qname <= u16::from(b.core.l_extranul) {
+                            *b = sound;
+                        }
+                    }
+                }
+            }
+            written(&bam, &h, &recs, "bam", None);
+            if kind == 1 || kind == 2 {
+                let mut data = Vec::new();
+                let whole = std::fs::read(&bam).expect("file");
+                flate2::read::MultiGzDecoder::new(&whole[..])
+                    .read_to_end(&mut data)
+                    .expect("inflate");
+                for _ in 0..if kind == 2 { 1 + r.below(3) } else { 0 } {
+                    let at = 200 + r.below(data.len() - 200);
+                    data[at] ^= 1 << r.below(8);
+                }
+                std::fs::write(&bam, bgzf(&mut r, &data)).expect("write");
+            }
+            let want = text_of_bam(&bam, &sam, None);
+            assert_eq!(want.2, 0);
+            for t in [1, 3, 8] {
+                let got = text_of_bam(&bam, &sam, Pool::new(t).as_ref());
+                assert_eq!(got.0, want.0, "round {round}, {t} threads, kind {kind}");
+                assert!(got.1 == want.1, "round {round}, {t} threads, kind {kind}");
+                *ways += got.2;
+            }
+        }
+    }
+    assert!(ways[0] > 1000 && ways[3] > 1000, "{ways:?}");
+}

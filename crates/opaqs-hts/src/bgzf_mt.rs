@@ -48,26 +48,68 @@ fn read_step(files: usize) -> usize {
 }
 
 /// Block buffers that go round between the reader and the workers.
-#[derive(Clone)]
-struct Buffers(Arc<Mutex<Vec<Buffer>>>);
-type Buffer = Box<[u8; WINDOW]>;
+#[derive(Clone, Default)]
+pub(crate) struct Buffers(Arc<Mutex<Vec<Buffer>>>);
+/// A block's bytes. Who writes to them has them alone ([`own`]); the reader may share them
+/// with those that make text of its records ([`crate::sam_mt::FormatBehind`]).
+pub(crate) type Buffer = Arc<[u8; WINDOW]>;
+
+/// The buffer to write to: another one when somebody still reads this one.
+pub(crate) fn own(b: &mut Buffer) -> &mut [u8; WINDOW] {
+    if Arc::get_mut(b).is_none() {
+        *b = window().into();
+    }
+    Arc::get_mut(b).expect("nobody else has it")
+}
 
 impl Buffers {
     fn get(&self) -> Buffer {
         let b = self.0.lock().unwrap_or_else(PoisonError::into_inner).pop();
-        b.unwrap_or_else(window)
+        b.unwrap_or_else(|| window().into())
     }
-    fn put(&self, b: Buffer) {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(b);
+    /// The last one to put a buffer back brings it round again.
+    pub(crate) fn put(&self, mut b: Buffer) {
+        if Arc::get_mut(&mut b).is_some() {
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(b);
+        }
+    }
+}
+
+/// What the workers look for in the blocks they inflate.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Nothing,
+    /// The file is SAM text: its lines are parsed too.
+    Lines,
+    /// The file is a BAM and its records become SAM text: those that can as they are.
+    Records,
+}
+
+/// Where the records start in a block that [`crate::htsfile::plain_records`] found.
+#[derive(Default)]
+struct Marks {
+    at: Vec<u16>,
+    next: usize,
+}
+
+impl Marks {
+    /// Does one start here? The offsets asked for only grow.
+    fn has(&mut self, offset: usize) -> bool {
+        while let Some(&a) = self.at.get(self.next)
+            && usize::from(a) < offset
+        {
+            self.next += 1;
+        }
+        self.at.get(self.next) == u16::try_from(offset).ok().as_ref()
     }
 }
 
 /// One inflated block: the buffer, how many bytes of it are the payload, and the lines in
-/// it when the file is SAM text.
-type Payload = (Buffer, usize, Option<Lines>);
+/// it when the file is SAM text, or the marks of its records.
+type Payload = (Buffer, usize, Option<Lines>, Marks);
 
 struct Batch {
     addr: u64,
@@ -94,10 +136,11 @@ pub(crate) struct ReadAhead {
     allow: usize,
     /// The batches used since the last seek.
     steady: usize,
-    /// The file is SAM text: its lines are parsed too.
-    sam: bool,
+    look: Look,
     /// The address of the block the reader took last, and its lines.
     lines: (u64, Lines),
+    /// The marks of that block.
+    marks: Marks,
     reading: Reading,
 }
 
@@ -115,7 +158,7 @@ thread_local! {
     static INFLATER: RefCell<Inflater> = RefCell::new(Inflater::new());
 }
 
-fn inflate_batch(raw: &[u8], lens: &[u32], buffers: &Buffers, sam: bool) -> Vec<Payload> {
+fn inflate_batch(raw: &[u8], lens: &[u32], buffers: &Buffers, look: Look) -> Vec<Payload> {
     let mut out = Vec::with_capacity(lens.len());
     INFLATER.with_borrow_mut(|d| {
         let mut at = 0;
@@ -123,10 +166,17 @@ fn inflate_batch(raw: &[u8], lens: &[u32], buffers: &Buffers, sam: bool) -> Vec<
             let c = &raw[at..];
             at += l as usize;
             let mut b = buffers.get();
-            match try_inflate_block(c, l as usize, &mut b, d) {
+            match try_inflate_block(c, l as usize, own(&mut b), d) {
                 Ok(n) => {
-                    let lines = sam.then(|| Lines::parse(&b[..n]));
-                    out.push((b, n, lines));
+                    let lines = (look == Look::Lines).then(|| Lines::parse(&b[..n]));
+                    let marks = Marks {
+                        at: match look {
+                            Look::Records => crate::htsfile::plain_records(&b[..n]),
+                            _ => Vec::new(),
+                        },
+                        next: 0,
+                    };
+                    out.push((b, n, lines, marks));
                 }
                 Err(_) => {
                     buffers.put(b);
@@ -142,22 +192,40 @@ impl ReadAhead {
     pub(crate) fn new(pool: &Pool) -> Self {
         Self {
             seat: Seat::reader(pool),
-            buffers: Buffers(Arc::new(Mutex::new(Vec::new()))),
+            buffers: Buffers::default(),
             batches: VecDeque::new(),
             in_flight: 0,
             ready: VecDeque::new(),
             next: 0,
             allow: 1,
             steady: 0,
-            sam: false,
+            look: Look::Nothing,
             lines: (0, Lines::default()),
+            marks: Marks::default(),
             reading: Reading::Ask,
         }
     }
 
     /// The file is SAM text: from here on [`ReadAhead::take_line`] has its records.
     pub(crate) fn parse_lines(&mut self) {
-        self.sam = true;
+        self.look = Look::Lines;
+    }
+
+    /// The file is a BAM and SAM text will be made of it: from here on
+    /// [`ReadAhead::is_marked`] knows its records.
+    pub(crate) fn mark_records(&mut self) {
+        self.look = Look::Records;
+    }
+
+    /// Does a record start at `offset` of the block at `block` that is all in it, with more
+    /// behind it, and becomes a line as it is?
+    pub(crate) fn is_marked(&mut self, (block, offset): (u64, usize)) -> bool {
+        self.lines.0 == block && self.marks.has(offset)
+    }
+
+    /// Where the buffers go when they are done with.
+    pub(crate) fn home(&self) -> &Buffers {
+        &self.buffers
     }
 
     /// The record of the line at `offset` of the block at `block`, and the line's length.
@@ -194,8 +262,9 @@ impl ReadAhead {
         if self.ready.front()?.0 != at {
             return None;
         }
-        let (_, clen, (buf, n, lines)) = self.ready.pop_front()?;
+        let (_, clen, (buf, n, lines, marks)) = self.ready.pop_front()?;
         self.lines = (at, lines.unwrap_or_default());
+        self.marks = marks;
         // an empty block leaves the reader's buffer as it is
         let old = if n == 0 {
             buf
@@ -269,8 +338,8 @@ impl ReadAhead {
                     return;
                 };
                 let len: usize = lens.iter().map(|&l| l as usize).sum();
-                let (l, b, sam) = (lens.clone(), self.buffers.clone(), self.sam);
-                let job = pool.submit_input(move || inflate_batch(&raw.data[from..], &l, &b, sam));
+                let (l, b, look) = (lens.clone(), self.buffers.clone(), self.look);
+                let job = pool.submit_input(move || inflate_batch(&raw.data[from..], &l, &b, look));
                 self.in_flight += lens.len();
                 self.batches.push_back(Batch {
                     addr: self.next,
@@ -297,8 +366,8 @@ impl ReadAhead {
             }
             let len: usize = lens.iter().map(|&l| l as usize).sum();
             let raw = hf.look_ahead(0)[skip..skip + len].to_vec();
-            let (l, b, sam) = (lens.clone(), self.buffers.clone(), self.sam);
-            let job = (self.seat.pool).submit_input(move || inflate_batch(&raw, &l, &b, sam));
+            let (l, b, look) = (lens.clone(), self.buffers.clone(), self.look);
+            let job = (self.seat.pool).submit_input(move || inflate_batch(&raw, &l, &b, look));
             self.in_flight += lens.len();
             self.batches.push_back(Batch {
                 addr: self.next,
@@ -361,7 +430,7 @@ impl Source {
     /// Has the stretch of `n` bytes at `addr` read.
     fn read(&mut self, pool: &Pool, addr: u64, n: usize) {
         let (file, home) = (Arc::clone(&self.file), Arc::clone(&self.home));
-        let job = pool.submit_input(move || {
+        let job = pool.submit_file(move || {
             let b = home.lock().unwrap_or_else(PoisonError::into_inner).pop();
             let mut data = b.unwrap_or_default();
             if data.len() < n + BEHIND {

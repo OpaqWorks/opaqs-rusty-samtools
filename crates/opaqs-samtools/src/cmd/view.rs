@@ -19,7 +19,7 @@ use opaqs_hts::cram::decode::{
 use opaqs_hts::expr::{HtsFilter, bam_get_library_miss, sam_passes_filter_errno};
 use opaqs_hts::getopt::{END, Getopt, HasArg, LongOpt};
 use opaqs_hts::header::SamHdr;
-use opaqs_hts::htsfile::{HTS_IDX_DELIM, HtsFile, file_extension};
+use opaqs_hts::htsfile::{HTS_IDX_DELIM, HtsFile, InBlock, file_extension};
 use opaqs_hts::itr::{
     HTS_IDX_NOCOOR, HtsItr, RegList, sam_itr_next, sam_itr_querys_fp, sam_itr_regions_fp,
 };
@@ -626,13 +626,37 @@ impl Run<'_, '_, '_> {
         0
     }
 
-    /// `-c` with nothing that looks beyond the flags and the mapping quality: the records are
-    /// then counted without being copied. One line for everything in [`Run::process_one_record`]
-    /// and [`Run::process_aln`] that looks at the rest of a record: a new selecting option
-    /// belongs here (`count_rf` is no help, C sets no bit for `-n`).
-    fn counts_by_core(&self) -> bool {
+    /// [`Run::process_one_record`] for a record that is known by its core alone and lies `at`
+    /// in the block the input has at hand ([`Run::by_core`]).
+    fn process_in_block(&mut self, b: &mut Bam1, at: InBlock, write_error: &mut i32) -> i32 {
+        self.s.processed += 1;
+        let p = self.process_aln(b);
+        if p != 0 {
+            return p.min(0);
+        }
+        b.core.flag |= self.s.add_flag as u16;
+        b.core.flag &= !(self.s.remove_flag as u16);
+        let Some(o) = self.out.as_mut() else {
+            return -1;
+        };
+        if let Err(e) = o.write1_in_block(&self.hdr, &b.core, (&self.inp, at))
+            && self.write_failed(e, false, write_error) < 0
+        {
+            return -1;
+        }
+        self.s.count += 1;
+        0
+    }
+
+    /// Nothing looks beyond the flags and the mapping quality: the records are then counted,
+    /// or handed to those who make text of them, without being copied. One line for everything
+    /// in [`Run::process_one_record`] and [`Run::process_aln`] that looks at the rest of a
+    /// record or changes it: a new selecting option belongs here (`count_rf` is no help, C
+    /// sets no bit for `-n`).
+    fn by_core(&self) -> bool {
         let s = &self.s;
-        s.is_count
+        s.keep_tag.is_none()
+            && s.remove_tag.is_none()
             && s.filter.is_none()
             && s.sanitize == 0
             && !s.remove_b
@@ -656,9 +680,24 @@ impl Run<'_, '_, '_> {
         let mut r;
         // errno = 0: prevent false error messages
         self.errno = None;
-        let core = self.counts_by_core();
+        let core = self.by_core() && self.s.is_count;
+        let blocks = self.by_core() && !self.s.is_count;
+        if blocks && self.out.as_ref().is_some_and(SamOut::takes_blocks) {
+            self.inp.mark_records();
+        }
         loop {
             self.inp.set_errno(self.errno);
+            if blocks
+                && self.out.as_ref().is_some_and(SamOut::takes_blocks)
+                && let Some((n, at)) = self.inp.read1_in_block(&self.hdr, &mut b)
+            {
+                r = n;
+                p = self.process_in_block(&mut b, at, &mut write_error);
+                if p < 0 {
+                    break;
+                }
+                continue;
+            }
             r = if core {
                 self.inp.read1_core(&mut self.hdr, &mut b, self.log)
             } else {

@@ -11,8 +11,10 @@
 //!   without a word. The reader takes a line by its address in the text; one that is not
 //!   there it reads and parses itself, with everything there is to say about it. The
 //!   reference names are looked up by the reader, in the header it has at that moment.
+use crate::bgzf_mt::{Buffer, Buffers};
 use crate::header::SamHdr;
 use crate::hfile::{HFile, HFileW};
+use crate::htsfile::InBlock;
 use crate::log::{Errno, Log};
 use crate::record::{Bam1, Core};
 use crate::sam::{Names, format_named, parse_named};
@@ -26,26 +28,36 @@ use std::sync::{Arc, Mutex, PoisonError};
 /// lines come soon, and later the workers are not woken more often than it pays.
 const FIRST_BATCH: usize = 1 << 14;
 const BATCH: usize = 1 << 19;
+/// The most blocks of the input that one job keeps.
+const BLOCKS: usize = 16;
 /// Text parsed by one job.
 const CHUNK: usize = 1 << 15;
 /// Less text than this is parsed sooner than handed over.
 const SMALL: usize = 1 << 12;
 
-/// Buffers that go round between the file's thread and the workers.
+/// Buffers that go round between the file's thread and the workers, those for records and
+/// those for lines apart: they grow to their size once.
 #[derive(Clone, Default)]
-struct Spare(Arc<Mutex<Vec<Vec<u8>>>>);
+struct Spare(Arc<Mutex<(Vec<Records>, Vec<Text>)>>);
 
 impl Spare {
-    fn get(&self) -> Vec<u8> {
-        let v = self.0.lock().unwrap_or_else(PoisonError::into_inner).pop();
-        v.unwrap_or_default()
+    fn with<T>(&self, f: impl FnOnce(&mut (Vec<Records>, Vec<Text>)) -> T) -> T {
+        f(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
-    fn put(&self, mut v: Vec<u8>) {
-        v.clear();
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(v);
+    fn records(&self) -> Records {
+        self.with(|s| s.0.pop()).unwrap_or_default()
+    }
+    fn text(&self) -> Text {
+        self.with(|s| s.1.pop()).unwrap_or_default()
+    }
+    fn put_records(&self, mut r: Records) {
+        r.clear();
+        self.with(|s| s.0.push(r));
+    }
+    fn put_text(&self, mut t: Text) {
+        t.text.clear();
+        t.ends.clear();
+        self.with(|s| s.1.push(t));
     }
 }
 
@@ -57,10 +69,14 @@ fn formats(b: &Bam1) -> bool {
     if usize::from(c.l_qname) < 1 + usize::from(c.l_extranul) || c.l_qseq < 0 {
         return false;
     }
-    let mut s = b.aux_offset();
-    if s > d.len() || (c.l_qseq > 0 && b.qual_offset() >= d.len()) {
-        return false;
-    }
+    let aux = b.aux_offset();
+    (c.l_qseq == 0 || b.qual_offset() < d.len()) && d.get(aux..).is_some_and(tags_format)
+}
+
+/// The same of the tags alone: all there is to see to in a record that [`crate::htsfile`]
+/// finds ordinary.
+pub(crate) fn tags_format(d: &[u8]) -> bool {
+    let mut s = 0;
     while d.len() - s >= 4 {
         let left = d.len() - s - 3;
         let v = s + 3;
@@ -102,13 +118,88 @@ fn formats(b: &Bam1) -> bool {
 /// Records on their way to a worker.
 #[derive(Default)]
 struct Records {
-    /// The core, and where the record's data, reference name and mate's reference name end
-    /// in `bytes`.
-    recs: Vec<(Core, [usize; 3])>,
+    recs: Vec<Rec>,
+    /// Data and reference names.
     bytes: Vec<u8>,
+    /// The blocks of the input some of them lie in.
+    blocks: Vec<Buffer>,
+    /// The bytes of the records in `blocks`.
+    in_blocks: usize,
+    /// The reference whose name was put into `bytes` last, and where.
+    named: Option<(i32, Part)>,
+    /// Where the blocks go.
+    home: Buffers,
+}
+
+/// From where to where.
+type Part = (usize, usize);
+
+struct Rec {
+    core: Core,
+    data: Data,
+    own: Part,
+    mate: Part,
+}
+
+/// Where the data of a record are.
+enum Data {
+    /// In `bytes`, as in a [`Bam1`].
+    Here(Part),
+    /// In this one of `blocks`, as in the file: with no NULs added to the name.
+    Block(usize, Part),
+}
+
+impl Records {
+    fn size(&self) -> usize {
+        self.bytes.len() + self.in_blocks
+    }
+
+    /// The name of reference `tid`, once more only when another one came in between.
+    fn name(&mut self, h: &SamHdr, tid: i32) -> Part {
+        if let Some((t, at)) = self.named
+            && t == tid
+        {
+            return at;
+        }
+        let from = self.bytes.len();
+        self.bytes.extend_from_slice(h.target_name(tid as usize));
+        let at = (from, self.bytes.len());
+        self.named = Some((tid, at));
+        at
+    }
+
+    fn add(&mut self, h: &SamHdr, core: &Core, data: Data) {
+        let own = match core.tid {
+            0.. => self.name(h, core.tid),
+            _ => (0, 0),
+        };
+        let mate = if core.mtid >= 0 && core.mtid != core.tid {
+            self.name(h, core.mtid)
+        } else {
+            (0, 0)
+        };
+        self.recs.push(Rec {
+            core: *core,
+            data,
+            own,
+            mate,
+        });
+    }
+
+    /// Lets go of everything but the room.
+    fn clear(&mut self) {
+        self.recs.clear();
+        self.bytes.clear();
+        self.in_blocks = 0;
+        self.named = None;
+        for b in self.blocks.drain(..) {
+            self.home.put(b);
+        }
+    }
 }
 
 /// The lines made of them.
+#[derive(Default)]
 pub(crate) struct Text {
     pub(crate) text: Vec<u8>,
     ends: Vec<usize>,
@@ -129,23 +220,34 @@ impl Text {
 fn format_batch(r: Records, spare: &Spare) -> Option<Text> {
     let mut said = Vec::new();
     let mut log = Log::new(&mut said);
-    let mut t = Text {
-        text: spare.get(),
-        ends: Vec::with_capacity(r.recs.len()),
-    };
+    let mut t = spare.text();
+    // the lines of usual reads take up less than twice the room of the records
+    t.text.reserve(2 * r.size());
+    t.ends.reserve(r.recs.len());
     let mut b = Bam1::default();
-    let mut at = 0;
-    for (core, [data, own, mate]) in r.recs {
-        b.core = core;
+    for rec in &r.recs {
+        b.core = rec.core;
         b.data.clear();
-        b.data.extend_from_slice(&r.bytes[at..data]);
-        let names = (&r.bytes[data..own], &r.bytes[own..mate]);
-        format_named(names.0, names.1, &b, &mut t.text, &mut log).ok()?;
+        match rec.data {
+            Data::Here((from, to)) => b.data.extend_from_slice(&r.bytes[from..to]),
+            Data::Block(i, (from, to)) => {
+                let nuls = usize::from(rec.core.l_extranul);
+                let name = usize::from(rec.core.l_qname) - nuls;
+                let (name, rest) = r.blocks[i][from..to].split_at(name);
+                b.data.extend_from_slice(name);
+                b.data.extend_from_slice(&[0; 4][..nuls]);
+                b.data.extend_from_slice(rest);
+            }
+        }
+        let (own, mate) = (
+            &r.bytes[rec.own.0..rec.own.1],
+            &r.bytes[rec.mate.0..rec.mate.1],
+        );
+        format_named(own, mate, &b, &mut t.text, &mut log).ok()?;
         t.text.push(b'\n');
         t.ends.push(t.text.len());
-        at = mate;
     }
-    spare.put(r.bytes);
+    spare.put_records(r);
     Some(t)
 }
 
@@ -205,18 +307,39 @@ impl FormatBehind {
         if !formats(b) {
             return Taken::No;
         }
-        let (c, f) = (&b.core, &mut self.filling);
+        let f = &mut self.filling;
+        let from = f.bytes.len();
         f.bytes.extend_from_slice(&b.data);
-        let data = f.bytes.len();
-        if c.tid >= 0 {
-            f.bytes.extend_from_slice(h.target_name(c.tid as usize));
+        f.add(h, &b.core, Data::Here((from, f.bytes.len())));
+        self.taken()
+    }
+
+    /// Takes over a record that lies `at` in `block` and is known to become a line
+    /// ([`crate::htsfile::plain_records`]), without a look at its data. `home` is where the
+    /// buffer of the block goes.
+    pub(crate) fn push_in_block(
+        &mut self,
+        h: &SamHdr,
+        core: &Core,
+        (block, home): (&Buffer, &Buffers),
+        at: InBlock,
+    ) -> Taken {
+        let f = &mut self.filling;
+        if f.blocks.last().is_none_or(|b| !Arc::ptr_eq(b, block)) {
+            if f.blocks.is_empty() {
+                f.home = home.clone();
+            }
+            f.blocks.push(Arc::clone(block));
         }
-        let own = f.bytes.len();
-        if c.mtid >= 0 && c.mtid != c.tid {
-            f.bytes.extend_from_slice(h.target_name(c.mtid as usize));
-        }
-        f.recs.push((*c, [data, own, f.bytes.len()]));
-        if f.bytes.len() < self.batch {
+        f.in_blocks += at.to - at.from;
+        f.add(h, core, Data::Block(f.blocks.len() - 1, (at.from, at.to)));
+        self.taken()
+    }
+
+    /// Sends the records off when there are enough of them.
+    fn taken(&mut self) -> Taken {
+        // (of blocks with few records of interest not too many are held)
+        if self.filling.size() < self.batch && self.filling.blocks.len() < BLOCKS {
             return Taken::Kept;
         }
         self.batch = (2 * self.batch).min(BATCH);
@@ -228,11 +351,7 @@ impl FormatBehind {
         if self.filling.recs.is_empty() {
             return;
         }
-        let next = Records {
-            recs: Vec::with_capacity(self.filling.recs.len()),
-            bytes: self.spare.get(),
-        };
-        let r = std::mem::replace(&mut self.filling, next);
+        let r = std::mem::replace(&mut self.filling, self.spare.records());
         let spare = self.spare.clone();
         self.jobs
             .push_back(self.seat.pool.submit(move || format_batch(r, &spare)));
@@ -254,7 +373,7 @@ impl FormatBehind {
 
     /// The caller has written these lines.
     pub(crate) fn done(&self, t: Text) {
-        self.spare.put(t.text);
+        self.spare.put_text(t);
     }
 
     /// Has a worker write these lines to `hf`, behind all that is written so far: with real
@@ -300,7 +419,7 @@ impl FormatBehind {
                 }
                 Out::Here(mut file) if !self.waiting.is_empty() => {
                     let lines = std::mem::take(&mut self.waiting);
-                    self.out = Out::Away(self.seat.pool.submit_input(move || {
+                    self.out = Out::Away(self.seat.pool.submit_file(move || {
                         let r = lines.iter().try_for_each(|t| file.write_all(&t.text));
                         (file, lines, r.err().map(|e| Errno::from_io(&e)))
                     }));
