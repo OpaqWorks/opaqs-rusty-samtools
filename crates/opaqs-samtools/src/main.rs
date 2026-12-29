@@ -98,7 +98,8 @@ const STACK: usize = 64 << 20;
 /// Is there room for these arguments on the process's own thread? It has the usual 8 MiB on
 /// Linux, plenty for an expression as short as this; and glibc gives it memory in large
 /// pieces, but any other thread 4 KiB at a time (143,723 `mprotect` calls in a sort of 1.7
-/// million reads).
+/// million reads). For `sort`, which holds its reads in memory: 9 % less time with `-@ 4`.
+/// The others gain nothing from it, and SAM text took longer.
 fn room_here(longest: usize, limits: &str) -> bool {
     let line = limits
         .lines()
@@ -110,6 +111,7 @@ fn room_here(longest: usize, limits: &str) -> bool {
 
 fn main() {
     if cfg!(target_os = "linux")
+        && std::env::args_os().nth(1).is_some_and(|c| c == "sort")
         && let Ok(limits) = std::fs::read_to_string("/proc/self/limits")
         && room_here(
             std::env::args_os().map(|a| a.len()).max().unwrap_or(0),

@@ -549,7 +549,6 @@ fn long_rows_of_operators_and_deep_groups_end_no_run() {
     bam_and_cram(p);
     let row = |c: &str, n: usize| c.repeat(n) + "1";
     for (e, n) in [
-        // (as long as goes on the main thread of Linux, with its smaller stack)
         (row("!", 498), "8"),
         (row("~", 498), "8"),
         (row("!", 20_000), "8"),
@@ -573,6 +572,22 @@ fn long_rows_of_operators_and_deep_groups_end_no_run() {
         ok(p, &["view", "-c", "-e", &nested(245), "x.bam"]).trim_end(),
         "2"
     );
+    // sort runs on the main thread of Linux, with its smaller stack, when no argument is longer
+    for (e, n) in [(row("!", 490), 8), (nested(240), 2)] {
+        let e = format!("filter={e}");
+        assert!(e.len() <= 500);
+        let args = [
+            "sort",
+            "--no-PG",
+            "-O",
+            "sam",
+            "--input-fmt-option",
+            &e,
+            "x.bam",
+        ];
+        let reads = ok(p, &args).lines().filter(|l| !l.starts_with('@')).count();
+        assert_eq!(reads, n, "sort, {}", &e[..12]);
+    }
     for (link, n) in [
         ("1<", 249),
         ("1==", 166),
