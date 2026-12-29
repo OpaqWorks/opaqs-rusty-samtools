@@ -1,0 +1,361 @@
+# Fixed cases of phase 6a (fastq, fasta, bam2fq): "FACTS ARGS... [== ORACLE ARGS...]".
+# FACTS is "-" or a comma list: same (an output that is the input, D17 (f)), two (two
+# handles on one file, D17 (q)), fmtend (an --index-format read past its end, D4), casava
+# (a non-string barcode -i reads with strlen, D4), noqual (a copy without SEQ and aux data,
+# D4), scpast (--no-sc on a CIGAR longer than SEQ, D4), dmg (a damaged input), thr (-@).
+# "<FILE" / "|FILE" first feeds FILE on standard input redirected / through a pipe. ''
+# is an empty argument. With "== ORACLE" the port's run of ARGS is compared with the
+# reference's run of ORACLE (D17 (o) and (p): an input or option set on which samtools 1.25
+# gives the result the code means). The fixtures follow after the cases ("=== NAME";
+# \t is a tab, \L252 a name of 252 L); every .sam is also given as .bam (made by the
+# reference), pairs.bam also
+# cut (cut.bam) and without its EOF block (noeof.bam).
+#
+# plain runs
+- fastq pairs.sam
+- fasta pairs.sam
+- bam2fq pairs.sam
+- fastq pairs.bam
+- fastq -n pairs.sam
+- fastq -N pairs.sam
+- fasta -N -n pairs.sam
+- fastq -t pairs.sam
+- fastq -T * pairs.sam
+- fastq -T *XX pairs.sam
+- fastq -T '' pairs.sam
+- fastq -T 1 pairs.sam
+- fastq -T RGX pairs.sam
+- fastq -T R pairs.sam
+- fastq -T NM,RG pairs.sam
+- fastq -T RG,,NM pairs.sam
+- fastq -t -T XA pairs.sam
+- fastq -F 0 pairs.sam
+- fastq -F 0x800 -f 0x40 pairs.sam
+- fastq -G 0x50 pairs.sam
+- fastq --rf 0x80 pairs.sam
+- fastq --excl-flags 4 --require-flags 1 pairs.sam
+- fastq -1 r1.fq -2 r2.fq pairs.sam
+- fastq -1 r1.fq -2 r2.fq -s s.fq -0 r0.fq pairs.sam
+- fastq -1 r1.fq -2 r2.fq -s s.fq -0 NUL -n pairs.bam
+- fastq -0 NUL -s NUL pairs.sam
+- fastq -1 x.fq -2 x.fq pairs.sam
+- fastq -o o.fq -s s.fq pairs.sam
+- fasta -1 r1.fa -2 r2.fa pairs.sam
+- fastq -1 r1.fq.gz -2 r2.fq.bgz -s s.fq.bgzf -c 0 pairs.sam
+- fastq -1 r1.fq.gz -c 9 pairs.sam
+- fastq -1 .gz -2 a.bgz pairs.sam
+- fastq -c 300 -1 r1.fq.gz pairs.sam
+- fastq coord.sam
+- fastq empty.sam
+- fastq notsam.txt
+- dmg fastq cut.bam
+- dmg fastq noeof.bam
+- fastq -@ 2 pairs.bam
+- thr,dmg fastq -@ 2 cut.bam
+- |pairs.bam fastq -
+- <pairs.sam fastq
+- |pairs.sam fastq -N
+- <pairs.bam fastq -1 r1.fq
+- fastq --reference nosuch.fa pairs.sam
+- fastq --verbosity 0 -i --index-format i* casava.sam
+# tags and filters
+- fastq -d XA pairs.sam
+- fastq -d XA:y pairs.sam
+- fastq -d NM:0 pairs.sam
+- fastq -d NM:1 -d NM:2 pairs.sam
+- fastq -d XF:1.500000 tags.sam
+- fastq -d XZ: tags.sam
+- fastq -D NM:nm.txt pairs.sam
+- fastq -D XZ;vals.txt tags.sam
+- fastq -d XZ -d XZ:v1 tags.sam
+- fastq -O oq.sam
+- fasta -O oq.sam
+- fastq -v 0 pairs.sam
+- fastq -v 93 --index-format i* --i1 i1.fq idx2.sam
+# UMI
+- fastq -U umi.sam
+- fastq -U --UMI-tag OX,RX umi.sam
+- fastq -U --UMI-tag R umi.sam
+- fastq -U --UMI-tag '' umi.sam
+- fastq -U --UMI-tag 1a umi.sam
+- fastq -U --UMI-tag AA,BB,CC,DD,EE,RX umi.sam
+- fastq -U --UMI-tag RX, umi.sam
+- fastq -U -N -i --index-format i* umi.sam
+# CASAVA and index reads
+- fastq -i --index-format i* casava.sam
+- fastq -i --index-format i*i* -T BC,QT casava.sam
+- fastq -i --barcode-tag XZ --index-format i* casava.sam
+- fastq -i --index-format i* casava_bad.sam
+- fastq --index-format i*i* --i1 i1.fq --i2 i2.fq idx2.sam
+- fastq --index-format i2n1i* --i1 i1.fq --i2 i2.fq idx2.sam
+- fastq --index-format i0i* --i1 i1.fq idx2.sam
+- fastq --index-format i*i* --i1 i.fq --i2 i.fq idx2.sam
+- fastq --index-format i* --i1 r1.fq -1 r1.fq -2 r2.fq idx2.sam
+- fastq --index-format i*i* --quality-tag XQ --i1 i1.fq --i2 i2.fq idx2.sam
+- fastq --index-format i*x* --i1 i1.fq idx2.sam
+- fastq -i --index-format i* --i1 i1.fq idx2.sam
+- fastq --index-format i* --i1 i1.fq longname.sam
+# soft clips
+- fastq --no-sc sc.sam
+- fastq --no-sc -T s0 sc.sam
+- fastq --no-sc --sc-aux s1 -T s0,s1 sc.sam
+- fastq --no-sc --no-sc-bkp -T s0 sc.sam
+- fasta --no-sc -T * sc.sam
+- fastq -O --no-sc -T * sc.sam
+# option errors
+- fastq --i2 x.fq pairs.sam
+- fastq -i pairs.sam
+- fastq --index-format i*i*i* pairs.sam
+- fastq --i1 x.fq pairs.sam
+- fastq -v 94 pairs.sam
+- fastq -v -1 pairs.sam
+- fastq -v x pairs.sam
+- fastq -f x pairs.sam
+- fastq -F 1x pairs.sam
+- fastq -G zz pairs.sam
+- fastq --rf q pairs.sam
+- fastq -d N pairs.sam
+- fastq -d NMX pairs.sam
+- fastq -d NM:1 -d XZ:v pairs.sam
+- fastq -D NM pairs.sam
+- fastq -D NM:nosuch.txt pairs.sam
+- fastq -D NM:nm.txt -d XA pairs.sam
+- fastq --sc-aux s pairs.sam
+- fasta --sc-aux sss pairs.sam
+- fastq pairs.sam pairs.bam
+- fastq --input-fmt sam pairs.sam
+- fastq --output-fmt sam pairs.sam
+- fastq --output-fmt-option x pairs.sam
+- fastq -x pairs.sam
+- fastq --bogus pairs.sam
+- fastq --threads x pairs.sam
+- fastq --verbosity x pairs.sam
+- fastq nosuch.sam
+- fastq -1 nodir/x.fq pairs.sam
+- fastq -s nodir/x.fq pairs.sam
+- fastq --index-format i* --i1 nodir/x.fq pairs.sam
+# ledger refusals
+same fastq -1 pairs.sam pairs.sam
+same fastq -s ./pairs.sam pairs.sam
+two fastq -s x.fq -1 x.fq pairs.sam
+two fastq -1 x.fq -2 ./x.fq pairs.sam
+two fastq --index-format i* --i1 x.fq -s x.fq pairs.sam
+fmtend fastq --index-format i --i1 i1.fq idx1.sam
+fmtend fastq --index-format n2i idx1.sam
+casava fastq -i --index-format i* bc_last.sam
+casava fastq -i --index-format i* bc_pair.sam
+noqual fastq noqual.sam
+scpast fastq -F 0 --no-sc pairs.sam
+# D5 (e): a flag value beyond 32 bits ("long": the model build compares the reference's run
+# of ARGS, the default build its run of the Linux value)
+long fastq -f 4294967360 pairs.sam == fastq -f 64 pairs.sam
+long fastq -F 4294967296 pairs.sam == fastq -F 0 pairs.sam
+long fastq -G 4294967376 pairs.sam == fastq -G 80 pairs.sam
+# D17 (o), (p): the reference's run on an input or option set it gets right
+- fastq dup.sam == fastq dup_fixed.sam
+- fastq -1 r1.fq -s s.fq dup.bam == fastq -1 r1.fq -s s.fq dup_fixed.bam
+- fastq --index-format i*i* --i1 i1.fq --i2 i2.fq idx1.sam == fastq --index-format i* --i1 i1.fq --i2 i2.fq idx1.sam
+- fastq --index-format n*i* --i1 i1.fq idx1.sam == fastq --index-format n*i* --i1 i1.fq idx1_nobc.sam
+# fix B: FASTQ / FASTA output of the other commands (htslib's writer through sam_write1):
+# by -O / --output-fmt with fastq_* options, by output name, BGZF, --write-index, -u
+# (`phase -b` is not here: on these inputs every read is in the tail C never writes, D17;
+# process_4b.rs `phase_writes_fastq_and_fasta_outputs` holds its FASTQ / FASTA case)
+- view -O fastq pairs.sam
+- view -O fasta pairs.bam
+- view -O FASTQ -o out.bam pairs.sam
+- view -b -O fq pairs.sam
+- view --output-fmt fastq,fastq_casava,fastq_aux=RG pairs.sam
+- view --output-fmt fastq,fastq_rnum,fastq_umi,fastq_barcode=QT,fastq_casava pairs.sam
+- view --output-fmt fasta --output-fmt-option fastq_aux=RG,NM pairs.sam
+- view --output-fmt fastq,fastq_aux= pairs.sam
+- view --output-fmt fastq,fastq_aux pairs.bam
+- view --output-fmt fastq,fastq_aux=RGX pairs.sam
+- view --output-fmt fastq,fastq_umi=R pairs.sam
+- view --output-fmt fastq,fastq_umi=OX,RX umi.sam
+- view --output-fmt fastq,fastq_name2,FASTQ_RNUM,fastq_barcode pairs.sam
+- view --output-fmt fastq,fastq_casava casava.sam
+- view --output-fmt fasta,fastq_casava,fastq_barcode=XZ casava.sam
+- casava view --output-fmt fastq,fastq_casava bc_last.sam
+- view --output-fmt fastq,fastq_aux=XX,fastq_casava tags.sam
+- view --output-fmt fastq,nope=1 pairs.sam
+- view --output-fmt fastq,fastq_umi_regex=x pairs.sam
+- view --output-fmt fasta,fastq_umi_regex=^(x)$,fastq_rnum pairs.sam
+- view --output-fmt fastq,fastq_umi_regex=( pairs.sam
+- view -o out.fq --output-fmt fastq,FASTQ_UMI_REGEX=[ pairs.sam
+- sort -O fastq,fastq_umi_regex=( pairs.sam
+- view --output-fmt sam,fastq_umi_regex=( pairs.sam
+- view -o out.fq pairs.sam
+- view -o out.fq.gz pairs.sam
+- view -o out.fa.gz -u pairs.sam
+- view -o out.fasta -1 pairs.sam
+- view -u -o out.fastq pairs.sam
+- view -O fastq.gz -o out.x pairs.sam
+- view -O fastq,level=1 -o out.fq.gz pairs.sam
+- view -O fasta,block_size=10 pairs.sam
+- view -h -O fastq pairs.sam
+- view -H -O fastq pairs.sam
+- view -c -O fastq pairs.sam
+- view -O fastq -U un.fq -f 64 pairs.sam
+- view -o out.sam -U un.fa -F 16 pairs.sam
+- view --write-index -o out.fq pairs.sam
+- view --write-index -O fasta -o out.bam pairs.sam
+- view --write-index -o out.fq##idx##out.csi pairs.sam
+- view --write-index -O fastq pairs.sam
+- thr view -@ 2 -o out.fq.gz pairs.bam
+- view -O fastq -x NM -x XA --output-fmt-option fastq_aux pairs.sam
+- view -O fastq --remove-B pairs.sam
+- view -O fastq empty.sam
+- view -O fastq -o nodir/out.fq pairs.sam
+- dmg view --output-fmt fastq,fastq_casava cut.bam
+- dmg view --output-fmt fastq,fastq_umi noeof.bam
+- dmg view -O fasta cut.bam
+- sort -O fastq pairs.sam
+- sort -n -O fasta -o out.fa pairs.bam
+- sort -o out.fq.gz pairs.sam
+- sort -o out.fq --output-fmt-option fastq_rnum pairs.sam
+- sort --write-index -o out.fq pairs.sam
+- sort --write-index -O fastq -o out.bam pairs.sam
+- sort -m 1M -O fastq,fastq_rnum coord.sam
+- sort -t RG -O fastq,fastq_aux=RG pairs.sam
+- collate -O --output-fmt fastq pairs.bam
+- collate -o out.fq pairs.sam
+- collate --output-fmt fasta pairs.sam pre
+- collate --output-fmt fq.gz pairs.sam pre
+- collate -f -O --output-fmt fastq,fastq_rnum pairs.sam
+- collate -u -o out.fa.gz pairs.sam
+- split --output-fmt fastq -u un.fq pairs.sam
+- split --output-fmt fasta -f o_%!.%. -u un.fa pairs.sam
+- split --output-fmt fastq.gz -f o_%!.%. -u un.fq.gz pairs.bam
+- split --write-index --output-fmt fastq -u un.fq pairs.sam
+- split --output-fmt fastq,fastq_casava pairs.sam
+- fixmate -O fastq pairs.sam out.fq
+- fixmate -m --output-fmt fasta pairs.sam -
+- fixmate --output-fmt fastq,fastq_rnum,fastq_aux=MC pairs.bam -
+- rmdup --output-fmt fasta coord.sam out.fa
+- rmdup -s --output-fmt fastq coord.sam -
+- addreplacerg -r ID:x -O fastq,fastq_aux=RG pairs.sam
+- addreplacerg -r ID:x -o out.fq --output-fmt-option fastq_aux=RG pairs.sam
+- addreplacerg -r ID:x --write-index -o out.fq pairs.sam
+- reset -O fastq pairs.sam
+- reset -o out.fa pairs.bam
+- reset --output-fmt fastq,fastq_rnum pairs.sam
+- depad --output-fmt fastq coord.sam
+- markdup --output-fmt fastq coord.sam -
+- calmd --output-fmt fasta coord.sam cref.fa
+- calmd -e --output-fmt fastq,fastq_aux=MD coord.sam cref.fa
+=== pairs.sam
+@HD\tVN:1.6\tSO:queryname
+@SQ\tSN:chr1\tLN:1000
+@RG\tID:g1\tSM:s
+p1\t99\tchr1\t10\t30\t3S5M\t=\t50\t45\tACGTACGT\tABCDEFGH\tRG:Z:g1\tBC:Z:ACG-TTA\tQT:Z:IIIIIII\tRX:Z:AC-gt\tNM:i:1\tXA:A:y
+p1\t147\tchr1\t50\t30\t6M2S\t=\t10\t-45\tTTGGCCAA\tHGFEDCBA\tRG:Z:g1\tNM:i:2
+p2\t77\t*\t0\t0\t*\t*\t0\t0\tNACGT\t*\tBC:Z:1ACG\tNM:i:0
+p2\t141\t*\t0\t0\t*\t*\t0\t0\tGGG\tIII\tOQ:Z:###
+s1\t65\tchr1\t100\t30\t4M\t*\t0\t0\tACGT\tIIII\tBC:Z:aacc\tXA:A:x
+u1\t0\tchr1\t200\t30\t2M1I2M\t*\t0\t0\tAC=GT\t!!!!!\tXA:A:y
+u1\t256\tchr1\t300\t30\t5S\t*\t0\t0\t*\t*\tNM:i:0
+b1\t195\tchr1\t5\t30\t4M\t=\t5\t0\tCCCC\tJJJJ\tBC:Z:\tQT:Z:
+q1\t593\t*\t0\t0\t*\t*\t0\t0\tACGT\tIIII\tBC:Z:AC+GT
+q2\t2128\tchr1\t9\t30\t2H4M\t*\t0\t0\tTTAA\tIIII
+=== coord.sam
+@HD\tVN:1.6\tSO:coordinate
+@SQ\tSN:chr1\tLN:1000
+a\t0\tchr1\t1\t30\t3M\t*\t0\t0\tACG\tIII
+=== empty.sam
+@HD\tVN:1.6\tSO:queryname
+=== notsam.txt
+hello
+=== nm.txt
+1
+3
+=== vals.txt
+v2
+v3
+=== tags.sam
+@HD\tVN:1.6\tSO:queryname
+t1\t4\t*\t0\t0\t*\t*\t0\t0\tACG\tIII\tXF:f:1.5\tXZ:Z:v1
+t2\t4\t*\t0\t0\t*\t*\t0\t0\tAAA\tIII\tXZ:Z:
+t3\t4\t*\t0\t0\t*\t*\t0\t0\tCCC\tIII\tXZ:Z:v2\tXF:f:2
+=== oq.sam
+@HD\tVN:1.6\tSO:queryname
+o1\t4\t*\t0\t0\t*\t*\t0\t0\tACGT\tIIII\tOQ:Z:!#
+o2\t20\t*\t0\t0\t*\t*\t0\t0\tACGT\t*\tOQ:Z:ABCDEF
+o3\t4\t*\t0\t0\t*\t*\t0\t0\t*\t*\tOQ:Z:AB
+o4\t4\t*\t0\t0\t*\t*\t0\t0\tAC\t##\tOQ:i:5
+=== umi.sam
+@HD\tVN:1.6\tSO:queryname
+x:y#1\t77\t*\t0\t0\t*\t*\t0\t0\tACG\tIII\tRX:Z:ac-GT\tOX:Z:TT
+x:y#1\t141\t*\t0\t0\t*\t*\t0\t0\tTTT\tIII\tOX:Z:a1b
+a#b#c\t4\t*\t0\t0\t*\t*\t0\t0\tGGG\tIII\tRX:i:5\tOX:Z:CC
+plain\t4\t*\t0\t0\t*\t*\t0\t0\tAAA\tIII
+#lead:\t4\t*\t0\t0\t*\t*\t0\t0\tCCC\tIII\tRX:Z:G\tBC:Z:AC
+=== casava.sam
+@HD\tVN:1.6\tSO:queryname
+c1\t77\t*\t0\t0\t*\t*\t0\t0\tACG\tIII\tBC:Z:acg-TT1\tQT:Z:#######
+c1\t141\t*\t0\t0\t*\t*\t0\t0\tTTT\tIII
+c2\t589\t*\t0\t0\t*\t*\t0\t0\tGGG\tIII\tBC:Z:1AC\tXZ:Z:v1
+c3\t4\t*\t0\t0\t*\t*\t0\t0\tAAA\tIII\tBC:A:x\tXZ:Z:q
+c4\t4\t*\t0\t0\t*\t*\t0\t0\tCCC\tIII\tBC:Z:
+c5\t77\t*\t0\t0\t*\t*\t0\t0\tAAA\tIII\tBC:Z:GG\tQT:Z:II
+c5\t141\t*\t0\t0\t*\t*\t0\t0\tCCC\tIII\tBC:Z:TTTT\tQT:Z:JJJJ
+c6\t77\t*\t0\t0\t*\t*\t0\t0\tAAA\tIII\tBC:i:65\tXZ:Z:w
+c6\t141\t*\t0\t0\t*\t*\t0\t0\tCCC\tIII
+=== casava_bad.sam
+@HD\tVN:1.6\tSO:queryname
+d1\t77\t*\t0\t0\t*\t*\t0\t0\tACG\tIII\tBC:Z:ACG
+d1\t141\t*\t0\t0\t*\t*\t0\t0\tTTT\tIII\tBC:A:x
+=== bc_last.sam
+@HD\tVN:1.6\tSO:queryname
+e1\t4\t*\t0\t0\t*\t*\t0\t0\tACG\tIII\tBC:A:x
+=== bc_pair.sam
+@HD\tVN:1.6\tSO:queryname
+f1\t77\t*\t0\t0\t*\t*\t0\t0\tACG\tIII\tBC:i:65
+f1\t141\t*\t0\t0\t*\t*\t0\t0\tTTT\tIII
+=== idx1.sam
+@HD\tVN:1.6\tSO:queryname
+r1\t77\t*\t0\t0\t*\t*\t0\t0\tACGT\tIIII\tBC:Z:ACGT\tRG:Z:g1
+r1\t141\t*\t0\t0\t*\t*\t0\t0\tTTTT\tIIII\tBC:Z:ACGT\tRG:Z:g1
+r2\t4\t*\t0\t0\t*\t*\t0\t0\tGGCC\tIIII\tBC:Z:AAACCC\tXZ:Z:v1
+=== idx1_nobc.sam
+@HD\tVN:1.6\tSO:queryname
+r1\t77\t*\t0\t0\t*\t*\t0\t0\tACGT\tIIII\tRG:Z:g1
+r1\t141\t*\t0\t0\t*\t*\t0\t0\tTTTT\tIIII\tRG:Z:g1
+r2\t4\t*\t0\t0\t*\t*\t0\t0\tGGCC\tIIII\tXZ:Z:v1
+=== idx2.sam
+@HD\tVN:1.6\tSO:queryname
+k1\t77\t*\t0\t0\t*\t*\t0\t0\tACGT\tIIII\tBC:Z:AC-GTT\tQT:Z:!#%&'(\tXQ:Z:12\tRG:Z:g1
+k1\t141\t*\t0\t0\t*\t*\t0\t0\tTTTT\tIIII
+k2\t20\t*\t0\t0\t*\t*\t0\t0\tGGCC\tIIII\tBC:Z:aa+CC\tQT:Z:II
+k3\t4\t*\t0\t0\t*\t*\t0\t0\tGGCC\tIIII\tBC:Z:T-G
+=== longname.sam
+@HD\tVN:1.6\tSO:queryname
+\L252\t4\t*\t0\t0\t*\t*\t0\t0\tACG\tIII\tBC:Z:AC
+=== sc.sam
+@HD\tVN:1.6\tSO:queryname
+@SQ\tSN:chr1\tLN:1000
+v1\t0\tchr1\t10\t30\t2S3M1S\t*\t0\t0\tACGTAC\t!#%&'(\ts0:Z:old
+v2\t16\tchr1\t10\t30\t3S2M2S\t*\t0\t0\tACGTACG\tABCDEFG\tNM:i:1
+v3\t0\tchr1\t10\t30\t4S\t*\t0\t0\tACGT\tIIII
+v4\t0\tchr1\t10\t30\t5M2S5M\t*\t0\t0\tAAAAACCGGGGG\tIIIIIIIIIIII
+v5\t0\tchr1\t10\t30\t3M2I1S\t*\t0\t0\tACGTTA\t*\tOQ:Z:ABCDEF
+v6\t0\tchr1\t10\t30\t3M\t*\t0\t0\tACG\tIII\ts0:Z:kept
+v7\t16\tchr1\t10\t30\t1S1M\t*\t0\t0\tA=\tIJ
+=== noqual.sam
+@HD\tVN:1.6\tSO:queryname
+n1\t64\t*\t0\t0\t*\t*\t0\t0\t*\t*
+n1\t64\t*\t0\t0\t*\t*\t0\t0\t*\t*
+=== dup.sam
+@HD\tVN:1.6\tSO:queryname
+a\t65\t*\t0\t0\t*\t*\t0\t0\tACG\t*
+a\t65\t*\t0\t0\t*\t*\t0\t0\tACG\tIII
+b\t65\t*\t0\t0\t*\t*\t0\t0\tTTT\tIII
+b\t129\t*\t0\t0\t*\t*\t0\t0\tGGG\tIII
+=== dup_fixed.sam
+@HD\tVN:1.6\tSO:queryname
+a\t65\t*\t0\t0\t*\t*\t0\t0\tACG\tIII
+a\t65\t*\t0\t0\t*\t*\t0\t0\tACG\t*
+b\t65\t*\t0\t0\t*\t*\t0\t0\tTTT\tIII
+b\t129\t*\t0\t0\t*\t*\t0\t0\tGGG\tIII
+=== cref.fa
+>chr1
+ACGTACGTACGTAAAACCCCGGGGTTTT

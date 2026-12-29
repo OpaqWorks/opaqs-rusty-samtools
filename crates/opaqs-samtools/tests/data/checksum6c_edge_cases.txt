@@ -1,0 +1,530 @@
+# Fixed cases of phase 6c (`checksum`, `reference`): "FACTS ARGS... [== ORACLE ARGS...]".
+# FACTS is "-" or a comma list: refuse (a refusal is wanted: ledger D4, D17 (f); the
+# reference is not run), thr (-@: the reference's run without it decides when the two
+# differ, D13), long (D5: the model build of the Windows 32-bit `long` is compared with the
+# reference as it is, the default build with the reference's run of ORACLE, the Linux
+# value), linux (D5: the default build only, against ORACLE), isdir (D5: the Windows
+# "Permission denied" of a folder opened for writing is Linux's "Is a directory"). "<FILE" first feeds FILE on
+# standard input. '' is an empty argument; \t \r \0 \xHH \LNNN (NNN letters A) are unescaped
+# in arguments and fixtures. Fixtures follow the cases ("=== NAME"; "NAME/" is a folder):
+# ".noeol" without the last newline; every ".sam" also as ".bam" with its ".bam.bai" (made
+# by the reference); "X.dmg.sam" only as "X.dmg.bam" with its last byte dropped. Made in the
+# test: hand.bam (integer tags in wider types than needed), hand_rgnonul.bam,
+# hand_intcut.bam, hand_badname.bam, hand_odd.bam, tagname80.bam (from tagname.sam).
+#
+# checksum: inputs
+- checksum a.sam
+- checksum a.bam
+- <a.sam checksum
+- <a.bam checksum -
+- <a.sam checksum - -
+- checksum a.sam a.bam rg.sam
+- checksum empty.sam
+- checksum hdronly.sam
+- checksum nonexist.bam
+- checksum nonexist.bam a.sam
+- checksum notsam.txt
+- checksum a.sam notsam.txt a.bam
+- checksum trunc.dmg.bam
+- checksum -t * trunc.dmg.bam
+- checksum --input-fmt-option filter=flag==0 a.sam
+- checksum --input-fmt-option filter=bogus( a.sam
+- checksum --reference ref.fa noheader.sam
+- checksum --input-fmt sam a.sam
+- checksum --verbosity 8 a.sam
+- checksum --verbosity x a.sam
+- checksum --write-index a.sam
+thr checksum -@ 2 a.bam
+thr checksum --threads 3 a.bam rg.bam
+- checksum -@ x a.sam
+# checksum: flags
+- checksum -F 0 a.sam
+- checksum -F 0x4 a.sam
+- checksum -F UNMAP,SECONDARY a.sam
+- checksum -F bogus a.sam
+- checksum -F '' a.sam
+- checksum -f 0x40 a.sam
+- checksum -f READ1,PAIRED a.sam
+- checksum -f 0x1000 a.sam
+- checksum -f bogus a.sam
+- checksum -b 0xfff a.sam
+- checksum -b 0 a.sam
+- checksum -b REVERSE a.sam
+- checksum -b -1 a.sam
+- checksum -b bogus a.sam
+- checksum --exclude-flags=0 --require-flags 1 --flag-mask 0x10 a.sam
+# checksum: sequence, order, extra columns
+- checksum -c a.sam
+- checksum --no-rev-comp rg.sam
+- checksum -O rg.sam
+- checksum -OO rg.sam
+- checksum -OOO rg.sam
+- checksum -O -q rg.sam
+- checksum -P a.sam
+- checksum -C a.sam
+- checksum -M a.sam
+- checksum -PCM a.sam
+- checksum -PCM -V a.sam
+- checksum -M -V rg.sam
+- checksum -a a.sam
+- checksum -a -V a.sam
+- checksum -a -t BC a.sam
+- checksum -t BC -a a.sam
+- checksum -a -F 0x900 a.sam
+- checksum --all --check-pos rg.sam
+# checksum: tags
+- checksum -t * a.sam
+- checksum -t * tags.sam
+- checksum -t *,RG tags.sam
+- checksum -t *,XA,XA tags.sam
+- checksum -t XA,XB,XC,XS,XI,XF,XZ,XH tags.sam
+- checksum -t XA,XA tags.sam
+- checksum -t XZ,XA tags.sam
+- checksum -t BC,FI,QT,RT,TC tags.sam
+- checksum -t RG tags.sam
+- checksum -t _x,zz,0A,:: tags.sam
+- checksum -t X tags.sam
+- checksum -t XAB tags.sam
+- checksum -t XA, tags.sam
+- checksum -t ,XA tags.sam
+- checksum -t XA,,XB tags.sam
+- checksum -t '' tags.sam
+- checksum -t *X tags.sam
+- checksum -t X* tags.sam
+- checksum -t !! tags.sam
+- checksum -t !! tags.sam a.sam
+- checksum -t {x tags.sam
+- checksum -t * tagname.sam
+- checksum -t *,#A tagname.sam
+refuse checksum tagname.sam
+refuse checksum -t BC tagname.bam
+- checksum -t * tagname80.bam
+refuse checksum tagname80.bam
+- checksum -t XA,XB,XC,XD,XE,XF,XG,XH,XI hand.bam
+- checksum -t * hand.bam
+- checksum -t *,RG hand.bam
+- checksum -a hand.bam
+- checksum hand.bam
+- checksum -t * hand_odd.bam
+- checksum -t XA,XQ,XB hand_odd.bam
+refuse checksum hand_rgnonul.bam
+refuse checksum -t * hand_rgnonul.bam
+refuse checksum -t XA,XB hand_intcut.bam
+refuse checksum -t * hand_intcut.bam
+- checksum -t XA hand_intcut.bam
+refuse checksum hand_badname.bam
+- checksum -t * hand_badname.bam
+# checksum: read groups
+- checksum rg.sam
+- checksum -q rg.sam
+- checksum -v rg.sam
+- checksum -vv -q rg.sam
+- checksum -q -v a.sam
+- checksum -v empty.sam
+- checksum -T rg.sam
+- checksum -T -q -v -PCM rg.sam
+- checksum -B rg.sam
+- checksum -B -q rg.sam a.sam
+- checksum -B -T rg.sam
+- checksum -B -PCM rg.sam
+- checksum -B empty.sam
+# checksum: sanitize, count
+- checksum -z all a.sam
+- checksum -z all,cigarx a.sam
+- checksum -z cigarx a.sam
+- checksum -z pos,unmap a.sam
+- checksum -z mqual a.sam
+- checksum -z aux a.sam
+- checksum -z off a.sam
+- checksum -z bogus a.sam
+- checksum -N 1 rg.sam
+- checksum -N 3 rg.sam a.sam
+- checksum -N 0 rg.sam
+- checksum -N -1 rg.sam
+- checksum -N 0x2 rg.sam
+- checksum -N 010 rg.sam
+- checksum -N x rg.sam
+- checksum -N 99999999999999999999 rg.sam
+- checksum -F 0 -N 2 a.sam
+# checksum: output
+- checksum -o out.chk a.sam
+- checksum -o out.chk a.sam rg.sam
+- checksum -o o1.chk -o o2.chk a.sam
+- checksum -o out.chk -F bogus a.sam
+- checksum -o out.chk nonexist.bam
+- checksum -o nodir/out.chk a.sam
+isdir checksum -o d/ a.sam
+- checksum --output=out.chk -T a.sam
+refuse checksum -o a.sam a.sam
+refuse checksum -o rg.sam a.sam rg.sam
+refuse checksum -m -o m1.chk m1.chk
+# checksum: options and usage
+- checksum -Z a.sam
+- checksum --bogus a.sam
+- checksum --ver a.sam
+- checksum --version-1 a.sam
+- checksum -t
+- checksum -I x a.sam
+- <empty.sam checksum
+- <a.sam checksum -T
+# checksum -m: reports
+- checksum -m m1.chk
+- checksum -m m1.chk m1.chk
+- checksum -m -q m1.chk
+- checksum -m -v m1.chk
+- checksum -m -q -v -T m1.chk
+- checksum -m -P m1.chk
+- checksum -m pos.chk
+- checksum -m pos.chk m1.chk
+- checksum -m -B m1.chk
+- checksum -B -m bb.chk
+- checksum -m bb.chk
+- checksum -m bb.chk m1.chk
+- checksum -m m1.chk bb.chk
+- checksum -m -B -q bb.chk
+- checksum -m nul.chk
+- checksum -m crlf.chk
+- checksum -m nulchunk.chk
+- checksum -m odd.chk
+- checksum -m odd.noeol.chk
+- checksum -m nohdr.chk
+- checksum -m rep.chk
+- checksum -m repbb.chk
+- checksum -m tok.chk
+- checksum -m bbtok.chk
+- checksum -m long.chk
+- checksum -m few.chk
+- checksum -m eleven.chk
+- checksum -m twelve.chk
+refuse checksum -m wide.chk
+refuse checksum -m bbwide.chk
+- checksum -m badqc.chk
+- checksum -m v1.chk
+- checksum -V -m v1.chk
+- checksum -m vers.chk
+- checksum -m misc.chk
+- checksum -m auxmis.chk m1.chk
+- checksum -m m1.chk auxmis.chk
+- checksum -m bbtags.chk
+- checksum -m flags.chk
+- checksum -m empty.sam
+- checksum -m nonexist.chk
+- checksum -m m1.chk nonexist.chk
+- checksum -m
+- checksum -m -t BC,XX m1.chk
+- checksum -m -t !X m1.chk
+- checksum -m -a m1.chk
+- checksum -m -o out.chk m1.chk
+linux checksum -m d/ == checksum -m empty.sam
+long checksum -m big.chk == checksum -m big_linux.chk
+long checksum -m vbig.chk == checksum -m vbig_linux.chk
+#
+# reference
+- reference md.sam
+- reference md.bam
+- <md.bam reference
+- <md.sam reference -
+- reference -q md.sam
+- reference --quiet md.sam
+- reference -o out.fa md.sam
+- reference -o out.fa -o out2.fa md.sam
+- reference -o nodir/out.fa md.sam
+- reference a.sam
+- reference rg.sam
+- reference unsorted.sam
+- reference nomd.sam
+- reference empty.sam
+- reference hdronly.sam
+- reference nonexist.bam
+- reference notsam.txt
+- reference trunc.dmg.bam
+- reference mdbad1.sam
+- reference mdbad2.sam
+- reference mdbad3.sam
+- reference mdlong.sam
+- reference mdcig.sam
+- reference nskip.sam == reference nskip_split.sam
+- reference -q nskip.bam == reference -q nskip_split.bam
+- reference -r c1 md.bam
+- reference -r c1:3 md.bam
+- reference -r c1:3-20 md.bam
+- reference -r c1:1-100 md.bam
+- reference -r c1:1-1000 md.bam
+- reference -r c2 md.bam
+- reference -r c2:40-50 md.bam
+- reference -r c3:1-10 md.bam
+- reference -r c3:5 md.bam
+- reference -q -r c3:10-10 md.bam
+- reference -r c1:20-10 md.bam
+refuse reference -r c1:1,000-2,000 md.bam
+- reference -r c1:1,0-5,0 md.bam
+- reference -r . md.bam
+- reference -r * md.bam
+- reference -r * unmapped.bam
+- reference -r nosuch md.bam
+- reference -r c1 md.sam
+- <md.bam reference -r c1
+- reference -r c1 nonexist.bam
+- reference --region=c2:1-5 md.bam
+refuse reference -r c3:20-30 md.bam
+refuse reference -r c2:60 md.bam
+refuse reference -e md.sam
+refuse reference -e md.bam
+refuse reference -e -r c1 md.bam
+- reference -e -r nosuch md.bam
+refuse reference -o md.sam md.sam
+thr reference -@ 2 md.bam
+- reference -@ x md.bam
+- reference -Z md.sam
+- reference --input-fmt sam md.sam
+- reference --reference x.fa md.sam
+- reference --bogus md.sam
+- <empty.sam reference
+long reference mdbig.sam == reference mdbig_linux.sam
+#
+=== a.sam
+@HD\tVN:1.6\tSO:unsorted
+@SQ\tSN:c1\tLN:100
+@SQ\tSN:c2\tLN:50
+@RG\tID:g1
+@RG\tID:g2
+r1\t99\tc1\t5\t30\t3M1D2M\t=\t20\t30\tACGTA\tIIIII\tMD:Z:3^G2\tRG:Z:g1\tBC:Z:x
+r1\t147\tc1\t20\t30\t5M\t=\t5\t-30\tACGTA\tIIIII\tMD:Z:2T2\tRG:Z:g1\tFI:i:2
+r2\t65\tc2\t3\t0\t2S3M\t*\t0\t0\tTTACG\t#####\tRG:Z:g2\tQT:Z:II
+r2\t129\tc2\t3\t0\t5M\t*\t0\t0\tGGCCA\t%%%%%\tRG:Z:g2\tRT:Z:x\tTC:i:7
+r3\t512\tc1\t40\t60\t4M\t*\t0\t0\tACGN\tABCD
+r4\t256\tc1\t50\t60\t4M\t*\t0\t0\tACGT\tABCD
+r5\t2048\tc1\t60\t60\t4M\t*\t0\t0\tACGT\tABCD
+r6\t4\t*\t0\t0\t*\t*\t0\t0\tACG\t###\tRG:Z:g1
+r7\t20\t*\t0\t0\t*\t*\t0\t0\tACGTT\t*
+r8\t4\t*\t0\t0\t*\t*\t0\t0\t*\t*
+r9\t528\tc2\t10\t0\t3M\t*\t0\t0\tRYK\t!!!
+=== rg.sam
+@SQ\tSN:c1\tLN:100
+@RG\tID:g1
+@RG\tID:all
+@RG\tID:-
+@RG\tID:zz9
+a1\t0\tc1\t1\t30\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:g1
+a2\t16\tc1\t2\t30\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:all
+a3\t512\tc1\t3\t30\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:-
+a4\t0\tc1\t4\t30\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:zz9\tRG:Z:g1
+a5\t0\tc1\t5\t30\t4M\t*\t0\t0\tACGT\tIIII
+a6\t512\tc1\t6\t30\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:unlisted
+a7\t0\tc1\t7\t30\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:g1
+a8\t1\tc1\t8\t30\t4M\t*\t0\t0\tTTTT\tIIII\tRG:Z:g1
+=== tags.sam
+@SQ\tSN:c1\tLN:100
+t1\t0\tc1\t1\t30\t4M\t*\t0\t0\tACGT\tIIII\tXA:A:x\tXB:B:c,1,-2\tXC:i:-5\tXS:i:70000\tXI:i:-70000\tXF:f:1.5\tXZ:Z:hello\tXH:H:1AE3\tRG:Z:r
+t2\t0\tc1\t1\t30\t4M\t*\t0\t0\tACGT\tIIII\tXA:i:1\tXA:i:2\tXI:i:3000000000\tXS:i:-129\t_x:i:1\tzz:i:256\t0A:Z:q\t:::i:9
+t3\t0\tc1\t1\t30\t4M\t*\t0\t0\tACGT\tIIII\tBC:Z:\tFI:i:0\tQT:Z:I\tRT:Z:x\tTC:i:-3\tXB:B:f,1.5,2\tXB:B:S,1,600
+t4\t0\tc1\t1\t30\t4M\t*\t0\t0\tACGT\tIIII
+=== tagname.sam
+@SQ\tSN:c1\tLN:100
+n1\t0\tc1\t1\t30\t4M\t*\t0\t0\tACGT\tIIII\tXA:i:1\t#A:i:1\tRG:Z:g
+=== empty.sam
+\EOF
+=== hdronly.sam
+@SQ\tSN:c1\tLN:100
+=== noheader.sam
+r1\t0\tc1\t1\t30\t4M\t*\t0\t0\tACGT\tIIII
+=== ref.fa.fai
+c1\t100\t4\t60\t61
+=== notsam.txt
+this is \x01\x02 not SAM
+=== trunc.dmg.sam
+@SQ\tSN:c1\tLN:100
+x1\t0\tc1\t1\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:4
+x2\t0\tc1\t5\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:4\tRG:Z:g
+=== d/
+=== md.sam
+@SQ\tSN:c1\tLN:100
+@SQ\tSN:c2\tLN:50
+@SQ\tSN:c3\tLN:10
+r1\t0\tc1\t3\t30\t2S3M2I2M1D3M\t*\t0\t0\tGGACGTTTACAA\tIIIIIIIIIIII\tMD:Z:3A1^C1a1
+r2\t16\tc1\t10\t30\t4M\t*\t0\t0\tAC=N\tIIII\tMD:Z:2?1
+r7\t0\tc1\t60\t30\t3M2P3M\t*\t0\t0\tACGTAC\tIIIIII\tMD:Z:6
+r9\t0\tc1\t70\t30\t1H2M1P2M2H\t*\t0\t0\tACGT\tIIII\tMD:Z:0c3
+r3\t0\tc2\t1\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:5
+r4\t0\tc2\t5\t30\t2X2=\t*\t0\t0\tACGT\tIIII\tMD:Z:GA2
+r8\t0\tc2\t30\t30\t4M\t*\t0\t0\tACGT\tIIII
+r6\t0\tc3\t8\t30\t5M\t*\t0\t0\tACGTA\tIIIII\tMD:Z:5
+u1\t4\t*\t0\t0\t*\t*\t0\t0\tAC\tII
+=== unmapped.sam
+@SQ\tSN:c1\tLN:100
+u1\t4\t*\t0\t0\t*\t*\t0\t0\tAC\tII
+u2\t4\t*\t0\t0\t*\t*\t0\t0\tACG\tIII\tMD:Z:0
+=== nomd.sam
+@SQ\tSN:c1\tLN:100
+r1\t0\tc1\t3\t30\t3M\t*\t0\t0\tACG\tIII\tNM:i:0
+=== mdbad1.sam
+@SQ\tSN:c1\tLN:100
+r1\t0\tc1\t3\t30\t3M\t*\t0\t0\tACG\tIII\tMD:Z:^A3
+=== mdbad2.sam
+@SQ\tSN:c1\tLN:100
+r1\t0\tc1\t3\t30\t3M\t*\t0\t0\tACG\tIII\tMD:Z:1G1
+r2\t0\tc1\t9\t30\t3=\t*\t0\t0\tACG\tIII\tMD:Z:1G1
+=== mdbad3.sam
+@SQ\tSN:c1\tLN:100
+r1\t0\tc1\t3\t30\t3M\t*\t0\t0\tACG\tIII\tMD:Z:9
+u1\t4\t*\t0\t0\t*\t*\t0\t0\tACG\tIII\tMD:Z:3
+=== mdcig.sam
+@SQ\tSN:c1\tLN:100
+r1\t0\tc1\t3\t30\t2M2D2M\t*\t0\t0\tACGT\tIIII\tMD:Z:2^ACGT2
+=== mdlong.sam
+@SQ\tSN:c1\tLN:100
+r5\t0\tc1\t50\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:99999999999
+r6\t0\tc1\t80\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:2147483648
+=== mdbig.sam
+@SQ\tSN:c1\tLN:100
+r8\t0\tc1\t70\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:4294967296T3
+=== mdbig_linux.sam
+@SQ\tSN:c1\tLN:100
+r8\t0\tc1\t70\t30\t4M\t*\t0\t0\tACGT\tIIII\tMD:Z:0T3
+=== unsorted.sam
+@SQ\tSN:c1\tLN:100
+@SQ\tSN:c2\tLN:100
+r1\t0\tc2\t3\t30\t3M\t*\t0\t0\tACG\tIII\tMD:Z:3
+r2\t0\tc1\t3\t30\t3M\t*\t0\t0\tTTT\tIII\tMD:Z:3
+r3\t0\tc2\t30\t30\t3M\t*\t0\t0\tGGG\tIII\tMD:Z:3
+u\t4\t*\t0\t0\t*\t*\t0\t0\tAC\tII
+r4\t0\tc1\t50\t30\t3M\t*\t0\t0\tCCC\tIII\tMD:Z:3
+=== m1.chk
+# Checksum 2.0 for file: x
+# Aux tags:          BC,FI,QT,RT,TC
+# BAM flags:         PAIRED,READ1,READ2
+
+# Group    QC          count  flag+seq  +name     +qual     +aux      combined
+all        all             3  4ba994b6  7c53f151  0f6ca8bb  0341dd84  5d7ecb02
+-          all             2  1c933f98  35a56575  6510af16  1c933f98  3fb3b309
+g1         all             1  332d8c53  73d481ee  38ef6dbe  77bf5f64  5191f921
+g1         pass            1  332d8c53  73d481ee  38ef6dbe  77bf5f64  5191f921
+g2         fail            4  7fffffff  80000000  0  1  5191f921
+=== pos.chk
+# Checksum 2.0 for file: x
+# Aux tags:          BC,FI,QT,RT,TC
+# BAM flags:         PAIRED,READ1,READ2
+
+# Group    QC          count  flag+seq  +name     +qual     +aux    +chr/pos  +cigar  +mate   combined
+g3         all             3  4ba994b6  7c53f151  0f6ca8bb  0341dd84  1  0x10  -1  5d7ecb02
+=== bb.chk
+###\tset\tcount\t\tb_seq\tname_b_seq\tb_seq_qual\tb_seq_tags(BC,FI,QT,RT,TC)
+all\tall\t3\t\t1\t2\t3\t4
+\tall\t3\t\t1\t2\t3\t4
+\tpass\t3\t\t1\t2\t3\t4
+all\tpass\t3\t\t1\t2\t3\t4
+rg\tfail\t3\t\t1\t2\t3\t4
+rg\tall\t5\t\t11\t12\t13\t14
+=== nul.chk
+# Group QC count flag+seq +name +qual +aux combined
+g\0junk all 1 2 3 4 5 6
+\0
+x all 1 2 3 4 5 6\0 7
+\0\0abc all 1 2 3 4 5 6
+y all 1 2 3 4 5 6
+=== crlf.chk
+# Aux tags:\tBC\r
+# Group QC count flag+seq +name +qual +aux combined\r
+x all 1 2 3 4 5 6\r
+x pass 1 2 3 4 5 6\r\r
+=== odd.chk
+# Group QC count flag+seq +name +qual +aux combined
+#comment
+\t
+x\tall\t1\t2\t3\t4\t5\t6
+-\tall\t-5\t-2\t0x10\tfffffffff\t0\t6
+\tall\t18446744073709551615\t1\t1\t1\t1\t6
+all foo bar
+=== odd.noeol.chk
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5 6
+=== nohdr.chk
+x all 1 2 3 4 5 6 7
+=== rep.chk
+# Group QC count flag+seq +name +qual +aux combined
+# Group QC
+=== repbb.chk
+###\tset\tcount\tb_seq\tname_b_seq\tb_seq_qual\tb_seq_tags(BC)
+# Group QC count
+=== tok.chk
+# Group QC count flag+seq +name +qualityyyyyyyyyyyyyyy
+=== bbtok.chk
+###\tset\tbogus
+=== long.chk
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5 \L127
+=== few.chk
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5
+=== eleven.chk
+# Group QC count flag+seq +name +qual +aux +chr/pos +cigar +mate combined
+x all 1 2 3 4 5 6 7 8 9
+x all 1 2 3 4 5 6 7 8 9 10 11
+=== twelve.chk
+# Group QC count flag+seq +name +qual +aux +chr/pos +cigar +mate combined
+x all 1 2 3 4 5 6 7 8 9 10 11 12
+=== wide.chk
+# Group QC count flag+seq +name +qual +aux +aux +aux +aux +aux combined
+=== bbwide.chk
+###\tset\tcount\tb_seq\tb_seq\tb_seq\tb_seq\tb_seq\tb_seq\tb_seq\tb_seq\tb_seq
+=== badqc.chk
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5 6
+x bogus 1 2 3 4 5 6
+=== v1.chk
+# Checksum 1.0 for file: x
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5 6
+=== vers.chk
+# Checksum   2.0x
+# Checksum 2
+# Checksum +2.-0
+# Checksum x.y
+=== misc.chk
+# Checksum 2.0
+# Aux tags:
+# Aux tags:   \tXY,ZW
+# BAM flags: bogus
+# BAMflags: 0x4
+#Group QC
+# Group QC count flag+seq +name +qual +aux combined
+all all 1 2 3 4 5 6
+=== auxmis.chk
+# Aux tags:          XX
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5 6
+=== bbtags.chk
+###\tset\tcount\tb_seq\tname_b_seq\tb_seq_qual\tb_seq_tags(
+x\tall\t1\t2\t3\t4\t5
+=== flags.chk
+# BAM flags:         0x10,READ1
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5 6
+=== big.chk
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 100000000 1ffffffff 123456789a -100000000 6
+=== big_linux.chk
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 0 ffffffff 3456789a 0 6
+=== vbig.chk
+# Checksum 4294967298.0
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5 6
+=== vbig_linux.chk
+# Checksum 2.0
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5 6
+=== nulchunk.chk
+# Group QC count flag+seq +name +qual +aux combined
+x all 1 2 3 4 5                                                                                                                                                                                                                                                                                          \07
+y all 1 2 3 4 5 6
+=== nskip.sam
+@SQ\tSN:c1\tLN:60
+r1\t0\tc1\t3\t30\t3M5N2M1D2M\t*\t0\t0\tACGTTCA\tIIIIIII\tMD:Z:5^G2
+r2\t0\tc1\t40\t30\t2M3N2=\t*\t0\t0\tACGT\tIIII\tMD:Z:1T2
+=== nskip_split.sam
+@SQ\tSN:c1\tLN:60
+r1\t0\tc1\t3\t30\t3M\t*\t0\t0\tACG\tIII\tMD:Z:3
+r1\t0\tc1\t11\t30\t2M1D2M\t*\t0\t0\tTTCA\tIIII\tMD:Z:2^G2
+r2\t0\tc1\t40\t30\t2M\t*\t0\t0\tAC\tII\tMD:Z:1T0
+r2\t0\tc1\t45\t30\t2=\t*\t0\t0\tGT\tII\tMD:Z:2

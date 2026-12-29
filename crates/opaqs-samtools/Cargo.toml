@@ -1,0 +1,46 @@
+[package]
+name = "opaqs-samtools"
+description = "OpaqsRustySamtools: samtools 1.25 (MIT/Expat, Genome Research Ltd) ported to pure Rust."
+version = "1.0.3"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "opaqs_samtools"
+path = "src/lib.rs"
+
+[[bin]]
+name = "OpaqsRustySamtools"
+path = "src/main.rs"
+
+[features]
+# Test-only model of the Windows reference build of samtools (32-bit C `long`). It is never
+# part of a shipped EXE: `version` says so first when it is on. With it
+# `sort -M` computes the k-mer mask as that build does, so that the minimiser path can be
+# compared with the reference byte for byte for k-mers of 16 and more (ledger D5).
+model-win32-long = []
+
+[dependencies]
+anyhow.workspace = true
+opaqs-hts = { path = "../opaqs-hts" }
+# the temporary file of `markdup -S` (C: LZ4, not ported)
+flate2 = { workspace = true, features = ["zlib-rs"] }
+# the interactive screen of `tview` (C: ncurses)
+crossterm.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# `tview`: a console, or the pipes of an MSYS2 window
+winapi-util = "0.1"
+
+[build-dependencies]
+# the icon and the version resource of the EXE
+winresource = "0.1.34"
+
+[dev-dependencies]
+tempfile.workspace = true
+flate2 = { workspace = true, features = ["zlib-rs"] }
+
+[lints]
+workspace = true

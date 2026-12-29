@@ -1,0 +1,23 @@
+[package]
+name = "opaqs-hts"
+description = "Pure-Rust port of the SAM/BAM half of htslib 1.25 (MIT/Expat, Genome Research Ltd) for OpaqsRustySamtools."
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+rayon.workspace = true
+flate2 = { workspace = true, features = ["zlib-rs"] }
+crc32fast = "1"
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,146 @@
+# Phase 7a edge list: rANS 4x8, rANS Nx16 and arith (htscodecs 1.6.7 in htslib 1.25).
+#
+# codec ID CODEC ORDER DATA MUTATION EXPECT   (run in process: differential_codecs.rs)
+#   CODEC r4x8 | nx16 | arith; ORDER as given to the encoder (16 = X_NOSZ: decoded with
+#   the size given, as CRAM's callers of the _to functions do; 131072 = SIMD_AUTO).
+#   DATA const:B:N | seq:N (i mod 256) | alpha:K:N (K symbols from 33) | runs:N (runs of
+#   N/3 at both ends) | hex:..
+#   MUTATION none | keep:N | cut:N | set:I:HH | xor:I:HH (applied to the encoded stream)
+#   EXPECT same (decodes to DATA) | head-HH (same, and the stream's first byte is HH: the
+#   flags C keeps) | fails (C returns NULL) | toolarge (D15 limit) | undefined (D4) |
+#   unsupported (X_EXT) | other (decodes to other bytes, no error: C does not notice);
+#   several joined by | when C's outcome depends on bytes the line does not fix.
+#   The oracle is the C source; the line comment names the lines.
+#
+# cram ID OPTIONS N LEN QUAL SEQ NAMES AUX UNMAPPED%   (through the reference samtools)
+#   OPTIONS after "cram,no_ref=1," (- for none); QUAL 0 one value, 1 two, 2 four, 3 eight,
+#   4 sixteen, 5 41, 6 absent, 7 runs, 8 ramp; SEQ 0 random, 1 with N, 2 runs; NAMES 0
+#   Illumina, 1 r<i>, 2 random, 3 pairs; AUX 0 none .. 4 every kind, 5 also a byte array
+#   (every other value 0, the rest 32 common and 223 rare values). Every method 4/5/6
+#   block the reference writes is decoded and written again by the port (bytes equal).
+
+# ---- empty input
+codec e01 r4x8 0 const:0:0 none same
+codec e02 r4x8 1 const:0:0 none same
+codec e03 nx16 0 const:0:0 none same
+codec e04 nx16 1 const:0:0 none same
+# arith: no input is stored as X_CAT (arith_dynamic.c 1002-1015: out_size >= in_size)
+codec e05 arith 0 const:0:0 none head-20
+# PACK and RLE dropped with no input, O1 dropped below 8 bytes (885-917)
+codec e06 arith 193 const:0:0 none head-20
+codec e07 nx16 193 const:0:0 none same
+
+# ---- one byte, all the same, 256 distinct
+codec e10 r4x8 0 const:65:1 none same
+codec e11 r4x8 1 const:65:1 none same
+codec e12 nx16 1 const:65:1 none same
+codec e13 arith 1 const:65:1 none head-20
+codec e14 r4x8 1 const:70:4000 none same
+codec e15 nx16 0 const:70:4000 none same
+codec e16 nx16 1 const:70:4000 none same
+codec e17 nx16 64 const:70:4000 none same
+# PACK of one symbol leaves no bytes: stored as CAT, PACK kept (1561-1569)
+codec e18 nx16 128 const:70:4000 none head-a0
+codec e19 arith 128 const:70:4000 none head-a0
+codec e20 arith 65 const:70:4000 none same
+codec e21 r4x8 0 seq:256 none same
+codec e22 r4x8 1 seq:4096 none same
+codec e23 nx16 1 seq:4096 none same
+codec e24 arith 1 seq:4096 none same
+# more than 16 symbols: PACK dropped (pack.c 75-76; arith_dynamic.c 893-897)
+codec e25 nx16 128 seq:4096 none head-20
+codec e26 arith 129 seq:4096 none same
+
+# ---- stripe and X_32 size boundaries
+# X_STRIPE is dropped at 20 bytes and below (rANS_static4x16pr.c 1223; arith 754)
+codec e30 nx16 9 alpha:4:20 none head-20
+codec e31 nx16 9 alpha:4:21 none head-09
+codec e32 arith 9 alpha:4:20 none same
+codec e33 arith 9 alpha:4:21 none head-09
+# X_32 is dropped at 1000 bytes and below (1226), SIMD_AUTO sets it from 50000 (1217)
+codec e34 nx16 5 alpha:8:1000 none head-01
+codec e35 nx16 5 alpha:8:1001 none head-05
+codec e36 nx16 131073 alpha:8:49999 none head-01
+codec e37 nx16 131073 alpha:8:50000 none head-05
+# stripes of 1 and 255 parts (N in bits 8-15)
+codec e38 nx16 265 alpha:4:3000 none head-09
+codec e39 arith 65289 alpha:4:3000 none head-09
+
+# ---- X_PACK with 1, 2, 4, 16 symbols
+codec e40 nx16 128 alpha:1:500 none head-a0
+codec e41 nx16 128 alpha:2:500 none same
+codec e42 nx16 128 alpha:4:500 none same
+codec e43 nx16 128 alpha:16:500 none same
+codec e44 nx16 128 alpha:17:500 none same
+codec e45 arith 128 alpha:2:500 none same
+codec e46 arith 128 alpha:4:500 none same
+codec e47 arith 128 alpha:16:500 none same
+codec e48 arith 129 alpha:17:500 none same
+
+# ---- X_RLE runs at the edges, X_CAT, X_NOSZ, order 1 on tiny inputs
+codec e50 nx16 64 runs:300 none same
+codec e51 nx16 65 runs:300 none same
+codec e52 arith 64 runs:300 none same
+codec e53 arith 65 runs:300 none same
+codec e54 nx16 192 runs:3000 none same
+codec e55 arith 193 runs:3000 none same
+codec e56 nx16 32 alpha:4:100 none head-20
+codec e57 arith 32 alpha:4:100 none head-20
+codec e58 nx16 16 alpha:4:300 none same
+codec e59 arith 16 alpha:4:300 none same
+codec e60 arith 17 alpha:4:300 none same
+# O1 is dropped below 8 bytes (rANS_static4x16pr.c 1527; arith 919) and in rANS 4x8 below 4 (rANS_static.c 391)
+codec e61 nx16 1 alpha:4:7 none same
+codec e62 nx16 1 alpha:4:8 none same
+codec e63 arith 1 alpha:4:7 none same
+codec e64 arith 1 alpha:4:8 none same
+codec e65 r4x8 1 alpha:4:3 none head-00
+codec e66 r4x8 1 alpha:4:4 none head-01
+
+# ---- damaged headers and truncated streams
+# rANS 4x8: fewer than 9 bytes, an order other than 0/1, a size field that disagrees (rANS_static.c 806-830, 228-240)
+codec d01 r4x8 0 alpha:4:500 keep:8 fails
+codec d02 r4x8 0 alpha:4:500 set:0:02 fails
+codec d03 r4x8 0 alpha:4:500 xor:1:01 fails
+codec d04 r4x8 1 alpha:4:500 cut:1 fails
+# a declared output over the caller's limit: refused before allocating (D15)
+codec d05 r4x8 0 alpha:4:500 set:8:7f toolarge
+# Nx16: no stripes, a stripe of length 0 (rANS_static4x16pr.c 1611-1638)
+codec d10 nx16 9 alpha:4:300 set:3:00 fails
+codec d11 nx16 9 alpha:4:300 set:4:00 fails
+# a size over the caller's limit (D15; C allocates it and decodes garbage or fails)
+codec d12 nx16 0 alpha:4:300 set:1:8f toolarge
+# the size varint missing: a size of 0, decoded as no bytes (1684-1703, 1817)
+codec d13 nx16 1 alpha:4:300 keep:1 other
+# an O1 stream shorter than its 4 states (504-507)
+codec d14 nx16 1 alpha:4:300 keep:4 fails
+# arith: X_EXT on bytes that are not bzip2: C's bzip2 refuses them (1238), and so does the
+# native bzip2 decoder since 7c-1 (it said unsupported before); a size over the caller's
+# limit (D15); stripes (1043-1080)
+codec d20 arith 0 alpha:4:300 xor:0:04 fails
+codec d21 arith 0 alpha:4:300 set:1:8f toolarge
+codec d22 arith 9 alpha:4:300 set:3:00 fails
+codec d23 arith 9 alpha:4:300 set:4:00 fails
+# the range decoder running out of input sets its error flag (c_range_coder.h RC_Decode)
+codec d24 arith 0 alpha:16:3000 keep:20 fails
+codec d25 arith 1 alpha:16:3000 cut:200 fails
+codec d26 arith 64 alpha:16:3000 keep:40 fails
+
+# ---- through the reference
+cram c01 - 1 1 0 0 0 0 0
+cram c02 version=3.0 1 1 0 0 1 0 100
+cram c03 version=3.1,archive,use_fqz=0,use_tok=0 1 3 1 0 1 0 0
+cram c04 version=3.1,small,use_fqz=0,use_tok=0 3 151 2 1 0 1 0
+cram c05 version=3.1,normal 600 100 3 0 0 2 10
+cram c06 version=3.1,small,use_fqz=0 600 151 5 2 2 3 0
+cram c07 version=3.1,archive,use_fqz=0,use_tok=0 1500 151 7 2 3 4 0
+cram c08 version=3.0,level=9 1500 100 8 1 0 4 50
+cram c09 version=3.1,fast,seqs_per_slice=1 30 20 4 0 1 3 0
+cram c10 version=3.1,normal,seqs_per_slice=7 200 21 2 0 1 1 0
+cram c11 version=3.1,archive,use_arith=1,use_fqz=0,use_tok=0 700 76 3 1 2 3 0
+cram c12 version=3.0,small,use_bzip2=1,use_lzma=1 800 36 6 0 0 2 0
+cram c13 version=3.1,small,use_fqz=0,use_tok=0 1200 151 0 2 3 0 0
+cram c14 version=3.1,normal,use_tok=0 400 300 1 0 2 4 100
+# rANS 4x8 order 1 through normalise_harder (rANS_static.c 449-452): the XH array's row of 0
+cram c15 version=3.0 60 30 0 0 1 5 0
+cram c16 version=3.0,level=9 90 30 0 0 1 5 0

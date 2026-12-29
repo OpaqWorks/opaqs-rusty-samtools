@@ -1,0 +1,162 @@
+# Fixed cases of phase 4b (targetcut, phase, consensus): "STAGE ARGS...". STAGE "-" is a
+# plain case; d4 = a SEQ-* read (C reads outside the record), pastend = a read past the end
+# of its reference, noref = a read past the end of its FASTA sequence, badk = phase -k
+# outside 1-31. "<FILE" as the first argument feeds FILE on standard input.
+#
+# targetcut
+- targetcut
+- targetcut -o x x.bam
+- targetcut -x x.bam
+- targetcut nosuch.bam
+- targetcut e.bam
+- targetcut x.bam
+- targetcut x.sam
+- targetcut -f c.fa x.bam
+- targetcut -f nosuch.fa x.bam
+noref targetcut -f nochr.fa x.bam
+noref targetcut -f short.fa x.bam
+- targetcut deep.bam
+- targetcut -Q 0 deep.bam
+- targetcut unsorted.sam
+- targetcut beyond.sam
+- targetcut -i 0 -0 -20 -1 20 -2 30 x.bam
+- targetcut --reference c.fa x.bam
+- targetcut --verbosity 0 x.bam
+d4 targetcut s.sam
+# phase
+- phase
+- phase -x h.bam
+- phase nosuch.bam
+- phase e.bam
+- phase h.bam
+- phase h.sam
+- phase -F -A h.bam
+- phase -k 1 h.bam
+- phase -k 2 -q 10 h.bam
+- phase -k 16 h.bam
+badk phase -k 0 h.bam
+- phase -D -1 h.bam
+- phase -D 0 h.bam
+- phase -D 1000 deep.bam
+- phase deep.bam
+- phase -q 0 x.bam
+- phase -l nosuch.txt h.bam
+- phase -l sites.txt h.bam
+- phase -e -l sites.txt h.bam
+- phase -e h.bam
+- <sites.txt phase -l - h.bam
+- phase -l sites_junk.txt h.bam
+- phase -b nodir/out h.bam
+- phase unsorted.sam
+d4 phase s.sam
+# consensus
+- consensus
+- consensus -x x.bam
+- consensus a b
+- consensus nosuch.bam
+- consensus e.bam
+- consensus -a e.bam
+- consensus -aa e.bam
+- consensus -aa -f fastq e.bam
+- consensus -a -f pileup e.bam
+- consensus -aa -f pileup e.bam
+- consensus -aa -f pileup -T c.fa e.bam
+- consensus -aa -T c.fa -f fastq --ref-qual 40 e.bam
+- consensus x.bam
+- consensus -f pileup x.bam
+- consensus -f fastq -a x.bam
+- consensus -f pileup -aa -T c.fa x.bam
+- consensus -m simple -f pileup -A x.bam
+- consensus -m simple -q -f fastq -aa x.bam
+- consensus -m bayesian_116 -f pileup x.bam
+- consensus -m bayesian_m -f pileup -A x.bam
+- consensus -m bayesian_p -f fastq x.bam
+- consensus -p -f pileup x.bam
+- consensus -X hifi -f pileup x.bam
+- consensus -X ultima -f pileup x.bam
+- consensus -X hiseq -f fastq x.bam
+- consensus -X r10.4_dup -f pileup x.bam
+- consensus -X nosuch x.bam
+- consensus -m nosuch x.bam
+- consensus -f nosuch x.bam
+- consensus -t nosuch.cal x.bam
+- consensus -t order.cal x.bam
+- consensus -t line.cal x.bam
+- consensus -t ok.cal -f pileup x.bam
+- consensus -t :flat -f pileup x.bam
+- consensus --rf nosuch x.bam
+- consensus --ff nosuch x.bam
+- consensus -r c1 --regions-file r.bed x.bam
+- consensus --regions-file r.bed -r c1 x.bam
+- consensus --regions-file nosuch.bed x.bam
+- consensus --regions-file r.bed x.bam
+- consensus -a --regions-file r.bed x.bam
+- consensus -f pileup -a --regions-file r.bed x.bam
+- consensus --regions-file far.bed x.bam
+- consensus --regions-file other.bed x.bam
+- consensus --regions-file dupkey.bed dupkey.bam
+- consensus -a -f pileup --regions-file dupkey.bed dupkey.bam
+- consensus -@ 2 --regions-file dupkey.bed dupkey.bam
+- consensus -r c1 x.sam
+- consensus -r nochr x.bam
+- consensus -r c1:5-30 -a -f fastq x.bam
+- consensus -r c1:5-30 -aa -f pileup x.bam
+- consensus -T nosuch.fa x.bam
+- consensus -T nochr.fa x.bam
+- consensus -a -T nochr.fa -f pileup x.bam
+pastend consensus -a -T short.fa x.bam
+pastend consensus -a -T short.fa -f pileup x.bam
+pastend consensus -T short.fa -f fastq x.bam
+- consensus -o nodir/out.txt x.bam
+- consensus -o . x.bam
+- consensus -o out.txt -f fastq x.bam
+- consensus -l 5 -a x.bam
+- consensus -l 0 -a x.bam
+- consensus --show-del yes --show-ins no --mark-ins -f fastq x.bam
+- consensus --mark-ins -f pileup x.bam
+- consensus --default-qual 60 -f pileup x.bam
+- consensus --min-BQ 30 --min-MQ 30 -d 2 -f pileup x.bam
+- consensus --no-adj-qual --no-adj-MQ --no-use-MQ -f pileup x.bam
+- consensus --NM-halo 2 --SC-cost 200 -f pileup x.bam
+- consensus --low-MQ 0 --high-MQ 255 -f pileup x.bam
+- consensus deep.bam
+- consensus -f pileup deep.bam
+- consensus unsorted.sam
+- consensus -f pileup unsorted.sam
+d4 consensus -f pileup s.sam
+d4 consensus -m simple -f pileup s.sam
+d4 consensus s.sam
+- consensus -@ 2 x.bam
+- consensus --threads 2 -f pileup x.bam
+# truncated input (errno of the close message: consensus_init's log(0) sets ERANGE)
+- consensus trunc.bam
+- consensus -m simple trunc.bam
+- consensus -f pileup trunc.bam
+- phase trunc.bam
+- targetcut trunc.bam
+# fix round: CIGAR operations 9-15 (only the port runs: the reference never ends)
+unkop consensus op9.bam
+unkop consensus -m simple op12.bam
+unkop consensus -f pileup op15.bam
+unkop consensus zd.sam
+unkop consensus -m simple -f pileup zn.sam
+- targetcut zd.sam
+- targetcut op9.bam
+- phase op12.bam
+# fix round: threads without an index (two lines on stderr; pileup lines kept, D17)
+- consensus -@ 2 x.sam
+- consensus -@ 2 -f fastq -a x.sam
+- consensus -@ 2 -f pileup x.sam
+- consensus -@ 2 -f pileup -a x.sam
+- consensus -@ 2 -f pileup -aa x.sam
+- consensus --threads 1 -m simple -f pileup x.sam
+- <x.sam consensus -@ 2 -f pileup -
+- consensus -@ 2 x.bam
+- consensus -@ 0 -f pileup x.sam
+# fix round: errno of the close message (redirected file; the pipe is a process test)
+- <trunc.bam consensus -
+- <trunc.bam consensus -m simple -
+- <trunc.bam consensus -f pileup -aa -
+# fix round: the MD strtol under a 32-bit long (D5 (e); equal in the model build)
+mdlong consensus -f pileup mdlong.sam
+mdlong consensus -f pileup --NM-halo 3 mdlong.sam

@@ -1,0 +1,58 @@
+name: packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  VERSION: 1.0.3
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq rpm
+      - run: |
+          T=OpaqsRustySamtools-$VERSION-linux-x86_64.tar.gz
+          curl -fsSLO "https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v$VERSION/$T"
+          bash .github/packages.sh "$VERSION" "$T" out
+          dpkg-deb -I out/*.deb; dpkg-deb -c out/*.deb; rpm -qpi out/*.rpm; rpm -qpl out/*.rpm; rpm -qpR out/*.rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: out/
+
+  install:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["rockylinux/rockylinux:8", "rockylinux/rockylinux:9", "almalinux:10", "fedora:latest", "amazonlinux:2023", "debian:11", "debian:stable", "ubuntu:20.04", "ubuntu:22.04", "ubuntu:24.04"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: out
+      - run: docker run --rm -v "$PWD":/w:ro ${{ matrix.image }} sh /w/.github/package_test.sh /w/out
+
+  # the commands of the README, with the files of the release page
+  published:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["rockylinux/rockylinux:9", "fedora:latest", "debian:stable", "ubuntu:24.04"]
+    steps:
+      - run: |
+          cat > t.sh <<'X'
+          set -e; U=https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v$VERSION
+          if command -v dnf; then dnf install -y $U/opaqs-rusty-samtools-$VERSION-1.x86_64.rpm
+          else apt-get update -q; apt-get install -yq curl; cd /tmp; curl -fsSLO $U/opaqs-rusty-samtools_$VERSION-1_amd64.deb; apt install -y ./opaqs-rusty-samtools_$VERSION-1_amd64.deb; fi
+          OpaqsRustySamtools version | head -1
+          X
+          docker run --rm -e VERSION -v "$PWD":/w:ro ${{ matrix.image }} sh /w/t.sh

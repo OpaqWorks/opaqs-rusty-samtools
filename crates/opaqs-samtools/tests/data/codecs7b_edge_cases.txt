@@ -1,0 +1,253 @@
+# Phase 7b edge list: fqzcomp qualities and the tok3 name tokeniser (htscodecs 1.6.7 in
+# htslib 1.25). The oracle is the C source; the line comment names the lines (fqz =
+# fqzcomp_qual.c, tok = tokenise_name3.c, rc = c_range_coder.h).
+#
+# fqz ID VERS STRAT RECS QUAL FLAGS MUTATION EXPECT   (in process: differential_codecs.rs)
+#   VERS and STRAT as given to fqz_compress (CRAM gives VERS 3, STRAT 0-3).
+#   RECS N*L | L,L,.. (the record lengths given to the encoder) | - (none).
+#   QUAL const:V | cycle:A/B/.. (by position) | ramp:M ((7 rec + pos) mod M+1) |
+#   r2:LO/HI (odd records LO) | dupe:K (every K-th record repeats the one before, the
+#   rest (31 rec + 7 pos) mod 41) | total:N:V (N bytes V, whatever RECS says).
+#   FLAGS 0 | rev | r2 | rev+r2 (odd records) | sel:K (record i gets i mod K above bit 16)
+#   | selv:V (every record V above bit 16).
+# tok3 ID LEVEL ARITH NAMES MUTATION EXPECT
+#   ARITH 0 rANS | 1 arith (bzip2 tries included, native since 7c-2). NAMES list:a,b
+#   (%HH escapes) | rep:TEXT:N[:TAIL] (one name) |
+#   seq:PREFIX:FROM:N:WIDTH | twin:N (x<i>y<i>) | uuid:N | hex:.. (the block as it is).
+#   Every name but hex ends with \0; a stream decodes to the block up to its last end.
+# MUTATION none | keep:N | cut:N | set:I:HH | xor:I:HH (on the encoded stream).
+# EXPECT same (decodes to the input) | fails (C returns NULL) | toolarge (D15 limit) |
+#   undefined (D4) | other (decodes to other bytes, no error) | encode-fails |
+#   encode-undefined | encode-unsupported; several joined by |
+#   when C's outcome depends on bytes the line does not fix. +FORM adds what the stream
+#   must show. fqz: rev (gflags 4), sel (gflags 2), dedup (pflags 2), fixed (pflags 4),
+#   qmap (pflags 16), ptab (pflags 32), dtab (pflags 64), no-X for absent. tok3: has-T/K
+#   (a stream of token T, type K), no-T/K, type-T / notype-T (token T's type stream),
+#   dup-T/K (written as a copy of an earlier stream), ntok-N (tokens 0..N-1). Types: 0
+#   TYPE, 1 ALPHA, 2 CHAR, 3 DIGITS0, 4 DZLEN, 5 DUP, 6 DIFF, 7 DIGITS, 8 DDELTA,
+#   9 DDELTA0, 10 MATCH, 12 END (tok 121-122).
+#
+# cram7b ID OPTIONS N LEN QUAL NAMES PAIRED UNMAPPED% STAR%   (through the reference)
+#   OPTIONS after "cram,no_ref=1," (- for none); QUAL 0 one value, 1 two, 2 four, 3 eight,
+#   4 41 with a slope, 5 good and bad reads, 6 read 2 below read 1, 7 repeats of the read
+#   before, 8 runs, 9 absent, 10+D good and bad reads D apart over eight values, 20+T
+#   read 2 below read 1 by 1, or by 2 with chance T/10, over seven values on a slope;
+#   NAMES 0 Illumina, 1 r<i>, 2 random letters, 3 pairs, 4 ONT,
+#   5 IonTorrent, 6 PacBio, 7 zero-padded, 8 long, 9 mixed; STAR% of the mapped reads
+#   with SEQ and QUAL *. Every fqzcomp and tok3 block is decoded and written again.
+
+# ---- fqz: the model parameters (fqz 733-924)
+# one record of one value: vers 3 sets GFLAG_DO_REV (763-764); qmap as 1 <= 8 and 2 < 30
+# (800); dedup as (1+1)/(0+1) < 500 (469); strat 0 asks the average-quality selector and
+# with one symbol fast_log(1) > 0 makes e4 < e2 * 0.98 (utils.h 69-72, fqz 583-593):
+# 4 selector values; ptab and dtab from strat 0 (197, 603-607, 817-835)
+fqz f01 3 0 1*1 const:30 0 none same+rev+sel+fixed+qmap+dedup+ptab+dtab
+fqz f02 4 0 1*1 const:30 0 none same+no-rev+sel+fixed+qmap+dedup
+# strat 2 has do_qa 0 and do_r2 0: no selector without READ2 (199, 626)
+fqz f03 3 2 1*1 const:0 0 none same+rev+no-sel+fixed+no-qmap+dedup+ptab+dtab
+# store_qmap = nsym <= 8 && nsym*2 < max_sym (800)
+fqz f04 3 2 1*1 const:3 0 none same+qmap
+fqz f05 3 2 1*1 const:2 0 none same+no-qmap
+fqz f06 3 2 50*20 cycle:10/20/30/40/50/60/70/80 0 none same+qmap+fixed
+fqz f07 3 2 50*20 cycle:10/20/30/40/50/60/70/80/90 0 none same+no-qmap
+fqz f08 3 2 50*20 cycle:1/2/3/4/5/6/7/8 0 none same+no-qmap
+# strat 3: pbits 0 (no ptab) unless nsym <= 4 sets pbits 2 (817-822); dbits 2 below
+# 300000 qualities (832-835)
+fqz f09 3 3 50*20 ramp:93 0 none same+no-qmap+no-ptab+dtab
+fqz f10 3 3 50*20 cycle:2/40 0 none same+qmap+ptab+dtab
+fqz f14 3 3 300*1000 ramp:93 0 none same+no-ptab+no-dtab
+fqz f15 3 3 299*1000 ramp:93 0 none same+no-ptab+dtab
+# strat 1: pbits 7, dbits 0; the do_qa -1 shuffle takes 2 qbits, not dbits (603-622)
+fqz f11 3 1 50*20 ramp:93 0 none same+ptab+dtab
+fqz f16 3 1 300*1000 ramp:93 0 none same+ptab+no-dtab
+# strat 0: dbits 2 -> 1 by the shuffle (603-607), kept at 300000 and more
+fqz f17 3 0 300*1000 ramp:93 0 none same+ptab+dtab
+# strat 4 and above: the custom row of zeros, tweaks skipped (201, 751, 811-812)
+fqz f12 3 4 50*20 ramp:93 0 none same+no-ptab+no-dtab+no-sel
+fqz f13 3 9 50*20 ramp:93 0 none same+no-ptab+no-dtab+no-sel
+
+# ---- fqz: record lengths (fqz 786-796 fix-up, 803-808 fixed length, 1118-1124)
+fqz f18 3 2 10,10,10 const:30 0 none same+fixed
+fqz f19 3 2 10,11 const:30 0 none same+no-fixed
+# undersized: the last record takes the rest (794-796)
+fqz f20 3 2 10,10 total:25:30 0 none same+no-fixed
+# oversized: 10,5,0; the zero-length record is never reached (788-791)
+fqz f21 3 2 10,10,10 total:15:30 0 none same+no-fixed
+# a zero-length record reached before the end fails the encoder (1120-1124)
+fqz f22 3 2 10,0,10 const:30 0 none encode-fails
+fqz f23 3 2 20,0 const:30 0 none same+no-fixed
+fqz f24 3 2 0,20 const:30 0 none encode-fails
+# no qualities: the one record shrinks to 0 and the loop never runs (1118)
+fqz f25 3 2 10 total:0:0 0 none same+fixed
+# no records: fqz_pick_parameters reads s->len[0] (803): D4
+fqz f26 3 2 - total:5:30 0 none encode-undefined
+
+# ---- fqz: dedup when (records+1)/(dups+1) < 500 (fqz 432-469)
+fqz f27 3 2 498*4 ramp:40 0 none same+dedup
+fqz f28 3 2 499*4 ramp:40 0 none same+no-dedup
+fqz f29 3 2 997*4 dupe:500 0 none same+dedup
+fqz f30 3 2 999*4 dupe:500 0 none same+no-dedup
+fqz f31 3 2 999*4 dupe:2 0 none same+dedup
+fqz f32 3 3 2000*1 dupe:1 0 none same+dedup
+
+# ---- fqz: reversed records (fqz 763-764, 961-967, 1087-1100; decoder 1574-1588)
+fqz f33 3 2 40*12 ramp:40 rev none same+rev
+fqz f34 4 2 40*12 ramp:40 rev none same+no-rev
+fqz f35 3 2 40*12 ramp:40 rev+r2 none same+rev
+fqz f36 3 2 7,1,9,2,30 ramp:40 rev none same+rev+no-fixed
+
+# ---- fqz: the selector (fqz 415-425, 626-662, 905-922)
+fqz f37 3 2 40*12 ramp:40 sel:4 none same+sel
+fqz f38 3 3 40*12 ramp:40 sel:1 none same+no-sel
+fqz f39 3 2 40*12 ramp:40 selv:255 none same+sel
+# 257 selector values overrun SIMPLE_MODEL(256) (335): D4
+fqz f40 3 2 40*12 ramp:40 selv:256 none encode-undefined
+# READ2 split: e1 = 1250 bytes merged, e2 = 0 split, 0 + 8 + 25 < 0.95 e1 (626-662)
+fqz f41 3 2 200*50 r2:20/39 r2 none same+sel+qmap+dedup+fixed
+fqz f42 3 3 200*50 r2:20/39 r2 none same+sel
+fqz f43 3 2 200*50 r2:20/39 0 none same+no-sel
+
+# ---- fqz: damaged streams (decoder 1320-1340, 1395-1450, rc 150-162)
+fqz f44 3 2 3*10 const:30 0 keep:0 fails
+fqz f45 3 2 3*10 const:30 0 keep:1 fails
+# the format byte must be FQZ_VERS 5 (1328-1330)
+fqz f46 3 2 3*10 const:30 0 set:1:04 fails
+# a one-byte size varint made two bytes swallows the format byte (1470, 1328-1330)
+fqz f47 3 2 3*10 const:30 0 set:0:ff fails
+# 3000 is 97 38; ff 38 is 16312, past what the caller allows (D15: C allocates it)
+fqz f52 3 2 100*30 ramp:40 0 set:0:ff toolarge
+# 29 bytes: the third record (10) does not fit (1416-1417)
+fqz f48 3 2 3*10 const:30 0 set:0:1d fails
+# 20 bytes: two records, the loop ends, nothing checks the rest
+fqz f49 3 2 3*10 const:30 0 set:0:14 other
+fqz f50 3 2 3*10 ramp:40 0 cut:1 fails|other
+fqz f51 3 0 100*30 ramp:40 0 keep:12 fails|other
+
+# ---- tok3: token types (tok 695-1010)
+# CHAR r (single letter, 805), DIGITS0 (836-866) then DDELTA0; a CHAR type stream of
+# [CHAR, MATCH..] is dropped when CHAR has data (1536-1556); END keeps its type stream
+tok3 t01 3 0 list:r001,r002,r003 none same+type-0+has-0/6+notype-1+has-1/2+type-2+has-2/3+has-2/4+has-2/9+type-3+ntok-4
+# duplicates: exact trie hit with the same length (711-725)
+tok3 t02 3 0 list:a1,a1,a1 none same+type-0+has-0/5+has-0/6+notype-1+notype-2+type-3+ntok-4
+# empty names: DIFF and END only (search_trie with len 0: exact = 0)
+tok3 t03 3 0 list:,, none same+type-0+type-1+ntok-2
+tok3 t04 3 0 list:x none same+notype-0+notype-1+type-2+ntok-3
+# Illumina: four colons from the end, fixed prefix "A1:" as ALPHA then MATCH (620-636,
+# 749-770); 5 -> 6 is a DDELTA (926-935)
+tok3 t05 3 0 list:A1:2:3:4:5,A1:2:3:4:6 none same+has-1/1+notype-1+type-8+has-8/8+ntok-10
+# ONT uuid: 36 CHAR tokens, never MATCH (730-748), END at 37
+tok3 t06 3 0 uuid:3 none same+ntok-38+type-9+has-9/2+type-37
+# 128 tokens at most (115, 774-777, 989-992)
+tok3 t07 3 0 rep:a1:63 none same+ntok-128
+tok3 t08 3 0 rep:a1:63:a none encode-fails
+tok3 t09 3 0 rep:a1:64 none encode-fails
+# very long names: one ALPHA of 100000 letters; digits split every 9 (842, 893)
+tok3 t10 3 0 rep:a:100000 none same+notype-1+has-1/1+ntok-3
+tok3 t11 3 0 rep:7:30 none same+has-1/7+has-4/7+ntok-6
+tok3 t12 3 0 rep:0:30 none same+has-1/3+has-1/4+has-4/3+ntok-6
+# ALPHA runs over letters and punctuation (789-805); punctuation first is a CHAR
+tok3 t25 3 0 list:ab.cd none same+has-1/1+ntok-3
+tok3 t26 3 0 list:.ab none same+has-1/2+has-2/1+ntok-4
+tok3 t27 3 0 list:a%20b none same+ntok-5
+tok3 t23 3 0 list:abc1,abc2 none same+notype-1+has-1/1+has-2/8
+tok3 t24 3 0 list:abc1,abd1 none same+type-1
+tok3 t28 3 0 list:r5a,r5b none same+notype-2+type-3
+
+# ---- tok3: digit deltas (tok 836-946)
+tok3 t13 3 0 seq:r:1000:10:0 none same+type-2+has-2/7+has-2/8
+# a delta of 256 or more, or below 0, is a new DIGITS (icount + 1)
+tok3 t14 3 0 list:r1000,r2000,r3000 none same+has-2/7+no-2/8
+tok3 t17 3 0 list:r5,r4 none same+type-2+no-2/8
+# DDELTA only while 5 + dcount > icount (926-928): 5 big steps shut it, 4 do not
+tok3 t15 3 0 list:r1000,r2000,r3000,r4000,r5000,r6000,r6001 none same+no-2/8
+tok3 t16 3 0 list:r1000,r2000,r3000,r4000,r5000,r5001 none same+has-2/8
+# digits0: a non-zero lead after a DIGITS0 of the same width goes to digits0 (909-913)
+tok3 t18 3 0 list:r007,r123 none same+has-2/9
+tok3 t19 3 0 list:r000,r999 none same+no-2/9+has-2/3+has-2/4+type-2
+tok3 t20 3 0 list:r007,r008 none same+has-2/9
+tok3 t21 3 0 list:r007,r0008 none same+no-2/9
+tok3 t22 3 0 list:x1234567890 none same+has-2/7+has-3/3+ntok-5
+# a non-zero lead after a DIGITS0 of another width stays DIGITS (909-913)
+tok3 t59 3 0 list:r007,r1234 none same+has-2/7+no-2/9
+
+# ---- tok3: duplicate streams (1586-1600): token 4 repeats token 2 byte for byte
+tok3 t35 3 0 twin:40 none same+dup-4/0+dup-4/7+dup-4/8
+tok3 t36 9 1 twin:40 none same+dup-4/0+dup-4/8
+tok3 t58 3 0 seq:read:1:20000:0 none same+has-2/8
+
+# ---- tok3: block and byte rules (tok 1449-1500)
+# a control byte other than \0 \n fails (1489-1497); a high byte splits the name and fails
+tok3 t29 3 0 list:a%01b none encode-fails
+tok3 t30 3 0 list:a%C3%A9 none encode-fails
+# no terminator: no names (1459-1463, 173-174)
+tok3 t31 3 0 hex:6162 none encode-fails
+# a tail with no terminator is not part of any name (1467-1478)
+tok3 t32 3 0 hex:610062 none same+ntok-3
+tok3 t33 3 0 hex:610a620a none same
+tok3 t34 3 0 list:@ab,@ac none same
+
+# ---- tok3: levels and methods (tok 1266-1400)
+tok3 t37 0 0 list:r001,r002 none same
+tok3 t38 99 0 list:r001,r002 none same
+tok3 t39 1 1 seq:r:1:50:3 none same
+tok3 t40 3 1 seq:r:1:50:3 none same
+tok3 t45 7 1 seq:r:1:50:3 none same
+tok3 t44 9 1 list:abc none same
+# arith method 132 = X_PACK|X_EXT asks bzip2 (1372-1383): DIGITS from level 5, TYPE at 9
+tok3 t41 5 1 list:abc,abd none same
+tok3 t42 5 1 list:r1,r2 none same
+tok3 t43 9 1 list:abc none same
+tok3 t46 1 1 seq:r:1:50:3 none same
+tok3 t47 3 1 seq:r:1:50:3 none same
+
+# ---- tok3: damaged streams (tok 1677-1830, 1020-1035)
+tok3 t48 3 0 list:r001,r002,r003 keep:8 fails
+# header only: decode_name meets no token 0 stream and ends (1029-1030)
+tok3 t49 3 0 list:r001,r002,r003 keep:9 other
+# nreads 0 (173-174); 1 leaves names past max_names (1025-1026)
+tok3 t50 3 0 list:r001,r002,r003 set:4:00 fails
+tok3 t51 3 0 list:r001,r002,r003 set:4:01 fails
+# a larger nreads only lengthens the implicit type streams: the end comes from token 0
+tok3 t52 3 0 list:r001,r002,r003 set:4:05 same
+# the stored size is not compared with the output; the buffer is size + 1024 (1810-1817)
+tok3 t53 3 0 list:r001,r002,r003 set:0:00 same
+tok3 t54 3 0 list:r001,r002,r003 set:0:ff toolarge
+# negative as int (1684-1685)
+tok3 t55 3 0 list:r001,r002,r003 set:3:80 fails
+# first stream without the new-token bit: tnum stays -1 (1776)
+tok3 t56 3 0 list:r001,r002,r003 set:9:00 fails
+# each stream is decoded from the rest of the block, not from its stored length
+# (1253-1260, 1790): the cut lands in a byte the last stream's decoder never needs
+tok3 t57 3 0 list:r001,r002,r003 cut:1 same
+tok3 t60 3 0 list:r001,r002,r003 keep:12 fails|other
+
+# ---- through the reference
+cram7b c01 version=3.1,normal 1000 100 2 0 1 0 0
+cram7b c02 version=3.1,small 500 150 3 4 0 0 0
+cram7b c03 version=3.1,archive 300 200 4 6 0 0 0
+cram7b c04 version=3.1,archive,use_arith=1 400 100 5 7 1 0 0
+cram7b c05 version=3.1,fast,use_fqz=1,use_tok=1 600 80 1 1 0 0 0
+cram7b c06 version=3.0,archive 500 100 4 0 1 0 0
+cram7b c07 version=3.1,small,seqs_per_slice=1 20 50 4 2 0 0 0
+cram7b c08 version=3.1,archive 300 100 9 3 1 0 0
+cram7b c09 version=3.1,normal 400 100 4 0 1 100 50
+cram7b c10 version=3.1,archive,level=9 500 120 5 9 1 10 10
+cram7b c11 version=3.1,small,use_tok=0 300 100 4 0 0 0 0
+cram7b c12 version=3.1,archive,use_fqz=0 300 100 4 0 0 0 0
+cram7b c13 version=3.1,archive 200 100 4 8 0 0 0
+cram7b c14 version=3.1,normal,level=1 400 100 8 5 0 0 0
+cram7b c15 version=3.1,archive 1000 100 6 3 1 0 0
+cram7b c16 version=3.1,small 1000 100 7 1 0 0 0
+cram7b c17 version=3.1,archive,use_arith=1,level=9 500 100 4 0 1 0 0
+cram7b c18 version=3.1,small 3500 100 4 0 1 0 0
+# good and bad reads 3 apart: found by search to sit inside the margin of the average-quality
+# selector, whose choice changes if its 0.98 becomes 0.97 (fqz 582-597):
+cram7b c19 version=3.1,small 1009 100 13 1 0 0 0
+# read 2 below read 1 by 1 or 2 at level 4 (FQZ alone, cram_encode.c 830-841): found by
+# search to sit inside the margin of the READ2 split, whose choice changes if its 0.95
+# becomes 0.96 (fqz 626-662, 649-650):
+cram7b c20 version=3.1,normal,level=4,use_fqz=1 1009 50 28 3 1 0 0
+# even levels: tok3 maps level 2 to row 0 and level 6 to row 2, (level-1)/2 (tok 1274);
+# CRAM caps TOK3 at 3, not TOKA (cram_io.c 1632-1634):
+cram7b c21 version=3.1,normal,level=2,use_tok=1 300 100 4 0 0 0 0
+cram7b c22 version=3.1,small,use_arith=1 400 100 4 0 1 0 0

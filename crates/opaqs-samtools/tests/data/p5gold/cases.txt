@@ -1,0 +1,10 @@
+fm_ms	-	fixmate --no-PG -m -O sam {d}fm_ms.sam -
+fm_alone	-	fixmate --no-PG -O sam {d}fm_alone.sam -
+md_n	-	calmd --no-PG -n 2 {d}md.sam {d}c.fa
+md_c	-	calmd --no-PG -C 15 {d}md.sam {d}c.fa
+md_nm	-	calmd --no-PG {d}md.sam {d}c.fa
+rd	-	rmdup --no-PG -s --output-fmt sam {d}rd.sam -
+mdq	-	markdup --no-PG -O sam -s {d}mdq.sam -
+mdh	-	markdup --no-PG -O sam -s {d}mdh.sam -
+mdretag	stats.txt	markdup --no-PG -O sam -d 100 -s -f {o}stats.txt {d}mdretag.sam -
+eq	counts.tsv	ampliconclip --no-PG -O sam --primer-counts {o}counts.tsv -b {d}eq_ba.bed {d}eq.sam

@@ -1,0 +1,66 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  SAMTOOLS_SHA256: 8bbd2b3cb447953149a74ab0b00e3ec4e88a789a27b8373a31fa6b5b2dee02b1
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup update stable --no-self-update && rustc --version
+      - name: samtools 1.25, the official release (its own test files are used)
+        run: |
+          curl -fsSLo samtools.tar.bz2 https://github.com/samtools/samtools/releases/download/1.25/samtools-1.25.tar.bz2
+          echo "$SAMTOOLS_SHA256  samtools.tar.bz2" | sha256sum -c
+          mkdir -p third_party && tar -xjf samtools.tar.bz2 -C third_party
+      - name: Tests
+        run: cargo test --locked --no-fail-fast
+
+  linux-compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup update stable --no-self-update && rustc --version
+      - name: Build samtools 1.25 from the official release
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq libncurses-dev libbz2-dev liblzma-dev libcurl4-openssl-dev zlib1g-dev libdeflate-dev
+          curl -fsSLo samtools.tar.bz2 https://github.com/samtools/samtools/releases/download/1.25/samtools-1.25.tar.bz2
+          echo "$SAMTOOLS_SHA256  samtools.tar.bz2" | sha256sum -c
+          mkdir -p third_party && tar -xjf samtools.tar.bz2 -C third_party
+          cd third_party/samtools-1.25 && ./configure > /dev/null && make -j4 > make.log 2>&1 || (tail -30 make.log; exit 1)
+          ./samtools --version | head -12
+          make -C htslib-1.25 bgzip >> make.log 2>&1
+          mkdir -p "$HOME/ref" && cp samtools htslib-1.25/bgzip "$HOME/ref/"
+      - name: One start for the random choices of phase and targetcut
+        run: |
+          echo '#include <stdlib.h>
+          __attribute__((constructor)) static void f(void) { unsigned short s[3] = {0x330e, 0xabcd, 0x1234}; seed48(s); }' > seed.c
+          gcc -shared -fPIC -o "$HOME/ref/seed.so" seed.c
+      - name: Build for Linux systems with glibc 2.28 or newer
+        run: |
+          docker run --rm -v "$PWD":/w -v "$HOME/.cargo":/c -v "$HOME/.rustup":/r -e CARGO_HOME=/c -e RUSTUP_HOME=/r -w /w \
+            -e RUSTFLAGS="--remap-path-prefix=/w=. --remap-path-prefix=/c=cargo --remap-path-prefix=/r=rust" \
+            quay.io/pypa/manylinux_2_28_x86_64 /c/bin/cargo build --release --locked -p opaqs-samtools
+          objdump -T target/release/OpaqsRustySamtools | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
+          ldd target/release/OpaqsRustySamtools; sha256sum target/release/OpaqsRustySamtools
+          target/release/OpaqsRustySamtools version | head -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpaqsRustySamtools-linux-x86_64
+          path: target/release/OpaqsRustySamtools
+      - name: The same commands with both programs
+        run: bash .github/compare.sh "$HOME/ref/samtools" target/release/OpaqsRustySamtools third_party/samtools-1.25/test

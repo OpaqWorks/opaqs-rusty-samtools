@@ -1,0 +1,904 @@
+# Fixed cases of phase 6b (the FASTA / FASTQ reader, `import`): "FACTS ARGS... [== ORACLE
+# ARGS...]". FACTS is "-" or a comma list: refuse (a refusal is wanted: ledger D4, D17 (f);
+# the reference is not run), pg (compared without the @PG lines, D2), thr (-@: the reference's
+# run without it decides when the two differ, D13), linux (D5: the default build only,
+# compared with the reference's run of ORACLE; the Windows reference crashes on the case).
+# "<FILE" / "|FILE" first feeds FILE on standard input redirected / through a pipe. '' is an
+# empty argument; \t \r \0 \xHH \LNNN (NNN letters L) are unescaped in arguments and
+# fixtures. With "== ORACLE" the port's run of ARGS is compared with the reference's run of
+# ORACLE (D17 (r): the same input with the separator after each CASAVA barcode written twice,
+# the "_dbl" fixtures). Fixtures follow the cases ("=== NAME"): ".gz" gzip, ".bgz" BGZF (the
+# reference's bgzip), ".cut" gzip cut to two thirds, ".noeol" without the last newline; every
+# ".sam" also as ".bam" (made by the reference).
+#
+# import: the inputs and how they are named
+- import --no-PG -O sam casava_aux.fq
+- import --no-PG -O sam -s inter.fq
+- import --no-PG -O sam -0 inter.fq
+- import --no-PG -O sam -1 r1.fq
+- import --no-PG -O sam -2 r2.fq
+- import --no-PG -O sam --r1 r1.fq --r2 r2.fq
+- import --no-PG -O sam -1 r1.fq -2 r2.fq
+- import --no-PG -O sam r1.fq r2.fq
+- import --no-PG -O sam r1.fq r2.fq nonexist.fq
+- import --no-PG -O sam -1 r1.fq inter.fq
+- import --no-PG -O sam -s inter.fq -0 r1.fq
+- import --no-PG -O sam -s inter.fq -s r1.fq
+- import --no-PG -O sam --i1 i1.fq r1.fq
+- import --no-PG -O sam --i1 i1.fq --i2 i2.fq -1 r1.fq -2 r2.fq
+- import --no-PG -O sam -b --i1 i1.fq --i2 i2.fq -1 r1.fq -2 r2.fq
+- import --no-PG -O sam --i2 i2.fq -2 r2.fq
+- import --no-PG -O sam -b --i2 i2.fq -2 r2.fq
+- import --no-PG -O sam --i1 i1.fq -0 r1.fq
+- import --no-PG -O sam --i1 i1.fq -s inter.fq
+- import --no-PG -O sam --i1 i1_fa.fa r1.fq
+- import --no-PG -O sam --i1 i1.fq
+- import --no-PG -O sam --i1 i1short.fq r1.fq
+- import --no-PG -O sam -1 r1.fq -2 r2short.fq
+- import --no-PG -O sam -1 r2short.fq -2 r1.fq
+- import --no-PG -O sam -1 r1.fq -2 nonexist.fq
+- import --no-PG -O sam nonexist.fq
+- import --no-PG -O sam r1_fa.fa
+- import --no-PG -O sam -i r1.fq.gz r2.fq.bgz
+- <inter.fq import --no-PG -O sam -
+- |inter.fq import --no-PG -O sam -s -
+- |multi.fa.bgz import --no-PG -O sam -0 -
+# import: CASAVA, UMI, NAME2
+- import --no-PG -O sam -i casava_var.fq
+- import --no-PG -O sam casava_var.fq
+- import --no-PG -O sam -i --barcode-tag OX casava_var.fq
+- import --no-PG -O sam -i --barcode-tag X casava_var.fq
+- import --no-PG -O sam -i --barcode-tag BCDE casava_var.fq
+- import --no-PG -O sam -i --barcode-tag '' casava_var.fq
+- import --no-PG -O sam --barcode-tag OX --quality-tag BZ --i1 i1.fq r1.fq
+- import --no-PG -O sam --barcode-tag X --quality-tag Q --i1 i1.fq r1.fq
+- import --no-PG -O sam --barcode-tag '' r1.fq
+- import --no-PG -O sam -i suffix.fq
+- import --no-PG -O sam suffix.fq
+- import --no-PG -O sam -U umi.fq
+- import --no-PG -O sam --umi umi.fq
+- import --no-PG -O sam --UMI umi.fq
+- import --no-PG -O sam -U --UMI-tag OX umi.fq
+- import --no-PG -O sam -U --UMI-tag RX,OX umi.fq
+- import --no-PG -O sam -U --UMI-tag R umi.fq
+- import --no-PG -O sam -U --UMI-tag '' umi.fq
+- import --no-PG -O sam -U -i umi.fq
+- import --no-PG -O sam -U umi_long.fq
+- import --no-PG -O sam -U --input-fmt-option fastq_umi_regex=^([^:]+): umi.fq
+- import --no-PG -O sam -U --input-fmt-option fastq_umi_regex=([ACGT]+)$ umi.fq
+- import --no-PG -O sam -U --input-fmt-option fastq_umi_regex=x umi.fq
+- import --no-PG -O sam -U --input-fmt-option fastq_umi_regex=() umi.fq
+- import --no-PG -O sam -U --input-fmt-option fastq_umi_regex=^(@M1) umi.fq
+- import --no-PG -O sam -U --input-fmt-option fastq_umi_regex=^(.*)$ umi.fq
+- import --no-PG -O sam -U --input-fmt-option fastq_umi_regex=:([a-z]+)# umi.fq
+- import --no-PG -O sam --input-fmt-option fastq_umi_regex=( umi.fq
+- import --no-PG -O sam --input-fmt-option fastq_umi_regex=[ -U umi.fq
+- import --no-PG -O sam -N sra.fq
+- import --no-PG -O sam --name2 sra.fq
+- import --no-PG -O sam sra.fq
+- import --no-PG -O sam -N -U umi.fq
+- import --no-PG -O sam -N -i -T * sra.fq == import --no-PG -O sam -N -i -T * sra_dbl.fq
+# import: read groups
+- import --no-PG -O sam -r ID:x casava_aux.fq
+- import --no-PG -O sam -r ID:x -r SM:y -r PL:z casava_aux.fq
+- import --no-PG -O sam -r @RG\tID:x -r SM:y casava_aux.fq
+- import --no-PG -O sam --rg-line ID:x\tSM:y casava_aux.fq
+- import --no-PG -O sam -r SM:x casava_aux.fq
+- import --no-PG -O sam -r @CO\tc casava_aux.fq
+- import --no-PG -O sam -r '' casava_aux.fq
+- import --no-PG -O sam -r ID: casava_aux.fq
+- import --no-PG -O sam -R grp casava_aux.fq
+- import --no-PG -O sam --rg grp casava_aux.fq
+- import --no-PG -O sam -R grp -r ID:other casava_aux.fq
+- import --no-PG -O sam -R '' casava_aux.fq
+- import --no-PG -O sam -T * -R grp casava_aux.fq
+- import --no-PG -o out.bam -r SM:x casava_aux.fq
+# import: SAM-style tags (lenient aux_parse)
+- import --no-PG -O sam -T * casava_aux.fq
+- import --no-PG -O sam -T '' casava_aux.fq
+- import --no-PG -O sam -T *XY casava_aux.fq
+- import --no-PG -O sam -T XY casava_aux.fq
+- import --no-PG -O sam -T XY,RG casava_aux.fq
+- import --no-PG -O sam -T XYZ casava_aux.fq
+- import --no-PG -O sam -T XY,,RG casava_aux.fq
+- import --no-PG -O sam -T X casava_aux.fq
+- import --no-PG -O sam -T 1 casava_aux.fq
+- import --no-PG -O sam -T * tags.fq
+- import --no-PG -O sam -T XX,YY,ZZ tags.fq
+- import --no-PG -O sam -T YY,ZZ aux_ws.fq
+- import --no-PG -O sam -T * aux_ws.fq
+- import --no-PG -O sam -T * bvals.fq
+- import --no-PG -O sam -T * tagtest.fq
+- view --input-fmt-option fastq_aux tagtest.fq
+- import --no-PG -O sam -T * multi.fa
+- import --no-PG -O sam -T * -i casava_var.fq == import --no-PG -O sam -T * -i casava_var_dbl.fq
+- import --no-PG -O sam -i -T * casava_aux.fq == import --no-PG -O sam -i -T * casava_aux_dbl.fq
+- import --no-PG -O sam -i -T RG,XY casava_aux.fq == import --no-PG -O sam -i -T RG,XY casava_aux_dbl.fq
+- import --no-PG -O sam -i -T * casava_sp.fq == import --no-PG -O sam -i -T * casava_sp_dbl.fq
+- view --input-fmt-option fastq_casava --input-fmt-option fastq_aux casava_aux.fq == view --input-fmt-option fastq_casava --input-fmt-option fastq_aux casava_aux_dbl.fq
+- import --no-PG -O sam -i -T '' casava_aux.fq == import --no-PG -O sam -i -T '' casava_aux_dbl.fq
+# import: outputs
+- import --no-PG -o out.bam casava_aux.fq
+- import --no-PG -u -o out.bam casava_aux.fq
+- import --no-PG -o out.sam casava_aux.fq
+- import --no-PG -o out.sam.gz casava_aux.fq
+- import --no-PG -o out.fq -T * casava_aux.fq
+- import --no-PG -o out.fa casava_aux.fq
+- import --no-PG -o out.fq.gz casava_aux.fq
+- import --no-PG -o out.sam -O bam casava_aux.fq
+- import --no-PG -O fastq casava_aux.fq
+- import --no-PG -O fasta inter.fq
+- import --no-PG --output-fmt sam,level=1 casava_aux.fq
+- import --no-PG -O bam --output-fmt-option level=0 casava_aux.fq
+- import --no-PG -u casava_aux.fq
+- import --no-PG -u -O bam casava_aux.fq
+- import --no-PG -O bam casava_aux.fq
+- import --no-PG casava_aux.fq
+- import --no-PG -o nodir/x.sam casava_aux.fq
+- import --no-PG -o nodir/x.sam nonexist.fq
+- pg import -O sam casava_aux.fq
+- pg import -O sam -R grp -i casava_var.fq
+- pg import -O sam -U --UMI-tag OX r1.fq r2.fq
+# import: --order
+- import --no-PG -O sam --order XO casava_aux.fq
+- import --no-PG -O sam --order XO:5 casava_aux.fq
+- import --no-PG -O sam --order XO:-5 casava_aux.fq
+- import --no-PG -O sam --order XO:30 casava_aux.fq
+- import --no-PG -O sam --order XO:0 casava_aux.fq
+- import --no-PG -O sam --order XO:abc casava_aux.fq
+- import --no-PG -O sam --order XO: casava_aux.fq
+- import --no-PG -O sam --order XOX:5 casava_aux.fq
+- import --no-PG -O sam --order X casava_aux.fq
+- import --no-PG -O sam --order XO:5 --order YO casava_aux.fq
+- import --no-PG -O sam --order XO:-2147483648 casava_aux.fq
+- import --no-PG -O sam --order XO:24 -1 r1.fq -2 r2.fq
+linux import --no-PG -O sam --order XO:4294967301 casava_aux.fq == import --no-PG -O sam --order XO:5 casava_aux.fq
+- import --no-PG -O sam -T * --order XY casava_aux.fq
+- import --no-PG -O sam -T * --order RG casava_aux.fq
+- import --no-PG -O sam -T * --order RG:3 casava_aux.fq
+- import --no-PG -O sam -T * --order XY:3 casava_aux.fq
+- import --no-PG -O sam -T * --order XO order.fq
+- import --no-PG -O sam -T * --order XO:2 order.fq
+# import: empty and damaged inputs
+- import --no-PG -O sam -E empty.fq
+- import --no-PG -O sam --allow-empty empty.fq
+- import --no-PG -O sam empty.fq
+- import --no-PG -O sam -E -1 empty.fq -2 r1.fq
+- import --no-PG -O sam -E -1 r1.fq -2 empty.fq
+- import --no-PG -O sam -E empty.fq.gz
+- import --no-PG -O sam empty.fq.gz
+- |empty.fq import --no-PG -O sam -E -s -
+- import --no-PG -O sam -E casava_aux.fq.cut
+- import --no-PG -O sam casava_aux.fq.cut
+- import --no-PG -O sam -E notfastq.txt
+- import --no-PG -O sam trunc_seq.fq
+- import --no-PG -O sam trunc_qual.fq
+- import --no-PG -O sam qual_long.fq
+- import --no-PG -O sam noplus.fq
+- import --no-PG -O sam badprefix.fq
+- import --no-PG -O sam blank_between.fq
+- import --no-PG -O sam crlf.fq
+- import --no-PG -O sam -i -T * crlf.fq == import --no-PG -O sam -i -T * crlf_dbl.fq
+- import --no-PG -O sam ml.fq
+- import --no-PG -O sam last.noeol.fq
+- import --no-PG -O sam last.noeol.fq.gz
+- import --no-PG -O sam last.noeol.fa
+- import --no-PG -O sam fasta_blank.fa
+- import --no-PG -O sam fasta_noseq.fa
+- import --no-PG -O sam -i -T * nul.fq
+- import --no-PG -O sam longname.fq
+- import --no-PG -O sam name254.fq
+- import --no-PG -O sam emptyname.fq
+- import --no-PG -O sam -E emptyseq.fq
+- import --no-PG -O sam -1 r1.fq -2 trunc_qual.fq
+# import: SAM and BAM inputs (read without their header)
+- import --no-PG -O sam nohdr.sam
+- import --no-PG -O sam nohdr.bam
+- import --no-PG -O sam hdr.sam
+- import --no-PG -O sam --input-fmt-option filter=flag==4 nohdr.sam
+- import --no-PG -O sam --input-fmt-option filter=rname=="x" nohdr.sam
+- import --no-PG -O sam --input-fmt-option filter=flag==4 casava_aux.fq
+# import: options and their errors
+- import
+- import -h
+- import -Z
+- import -o
+- import --input-fmt sam casava_aux.fq
+- import --reference x.fa casava_aux.fq
+- import --no-PG --bogus casava_aux.fq
+- import --no-PG -O sam --verbosity 0 -T XYZ casava_aux.fq
+- import --no-PG -O sam --write-index casava_aux.fq
+- import --no-PG -O xyz casava_aux.fq
+- import --no-PG -O sam --input-fmt-option nosuch casava_aux.fq
+- thr import --no-PG -O sam -@ 2 casava_aux.fq
+- thr import --no-PG -o out.bam --threads 2 r1.fq r2.fq
+- import --no-PG -O sam -U --UMI-tag \L2100 umi.fq
+# import: refusals
+refuse import --no-PG -O sam nohdr2.sam
+refuse import --no-PG -o same.fq same.fq
+refuse import --no-PG -o ./same.fq -s same.fq
+refuse import --no-PG -O sam --barcode-tag '' --i1 i1.fq r1.fq
+refuse import --no-PG -O sam --quality-tag '' --i1 i1.fq r1.fq
+refuse import --no-PG -O sam --order '' r1.fq
+#
+# the reader under the other commands
+- view casava_aux.fq
+pg view -h casava_aux.fq
+- view -c multi.fa
+- view --no-PG -b -o out.bam inter.fq
+- view -O fastq --output-fmt-option fastq_aux --input-fmt-option fastq_aux casava_aux.fq
+- view --input-fmt-option fastq_casava casava_var.fq
+- view --input-fmt-option FASTQ_CASAVA --input-fmt-option fastq_barcode=OX casava_var.fq
+- view --input-fmt-option fastq_name2 sra.fq
+- view --input-fmt-option fastq_umi umi.fq
+- view --input-fmt-option fastq_umi=OX umi.fq
+- view --input-fmt-option fastq_umi=R umi.fq
+- view --input-fmt-option fastq_umi --input-fmt-option fastq_umi_regex=^([^:]+): umi.fq
+- view --input-fmt-option fastq_umi_regex=( umi.fq
+- view --input-fmt-option fastq_aux=XX,ZZ tags.fq
+- view --input-fmt-option FASTQ_AUX tags.fq
+- view --input-fmt-option fastq_aux= tags.fq
+- view --input-fmt-option fastq_rnum inter.fq
+- view --input-fmt-option filter=flag==0 inter.fq
+- view -f 64 inter.fq
+- view -F 4 inter.fq
+- view -e flag==77 inter.fq
+- view -c -e flag.read2 inter.fq
+- view ml.fq
+- view crlf.fq
+- view trunc_seq.fq
+- view trunc_qual.fq
+- view badprefix.fq
+- view noplus.fq
+- view longname.fq
+- view casava_aux.fq.gz
+- view casava_aux.fq.bgz
+- view casava_aux.fq.cut
+- view fasta_blank.fa
+- view nul.fq
+- view inter.fq chr1
+- <inter.fq view -
+- |multi.fa.bgz view -c -
+- flagstat inter.fq
+- flagstat multi.fa
+- flagstat trunc_seq.fq
+- flagstat -O json casava_var.fq
+- flagstat --input-fmt-option fastq_casava casava_var.fq
+- sort -n --no-PG -O sam umi.fq
+- sort --no-PG -O sam inter.fq
+- sort -n --no-PG -O sam trunc_qual.fq
+- sort -M -K 5 -I multi.fa --no-PG -O sam umi.fq
+- sort --no-PG -o sorted.bam multi.fa
+- collate -O --no-PG -u inter.fq
+- collate --no-PG -o col.bam inter.fq
+- fastq inter.fq
+- fastq -T * --input-fmt-option fastq_aux tags.fq
+- fasta multi.fa
+- fastq -i --input-fmt-option fastq_casava casava_var.fq
+- fastq -1 a1.fq -2 a2.fq -0 a0.fq inter.fq
+- head -n 1 inter.fq
+- head -h 0 -n 3 multi.fa
+- reset --no-PG inter.fq
+- addreplacerg -r ID:x --no-PG -O sam inter.fq
+- fixmate --no-PG -O sam inter.fq -
+- split --no-PG --output-fmt sam -u un.sam -f x_%!.sam inter.fq
+- quickcheck inter.fq
+- quickcheck multi.fa
+- markdup --no-PG -O sam inter.fq -
+- calmd --no-PG inter.fq multi.fa
+- depth inter.fq
+- ampliconclip --no-PG -b none.bed inter.fq
+- merge --no-PG -o m.sam inter.fq r1.fq
+- merge --no-PG -n -O sam - inter.fq multi.fa
+- cat -o c.bam inter.fq
+- index inter.fq
+- idxstats inter.fq
+- mpileup inter.fq
+- coverage inter.fq
+- consensus inter.fq
+- phase inter.fq
+- targetcut inter.fq
+- samples inter.fq
+- reheader hdr.sam inter.fq
+- view -L hdr.sam inter.fq
+- sort --no-PG -t RG -O sam tags.fq --input-fmt-option fastq_aux
+- collate --no-PG -f -O inter.fq
+=== casava_aux.fq
+@r1 1:N:0:ACGT\tRG:Z:x\tXY:i:5
+ACGT
++
+IIII
+@r2 2:Y:0:GG\tRG:Z:y
+AC
++
+II
+=== casava_aux.fq.gz
+@r1 1:N:0:ACGT\tRG:Z:x\tXY:i:5
+ACGT
++
+IIII
+=== casava_aux.fq.bgz
+@r1 1:N:0:ACGT\tRG:Z:x\tXY:i:5
+ACGT
++
+IIII
+@r2 2:Y:0:GG\tRG:Z:y
+AC
++
+II
+=== casava_aux.fq.cut
+@r1 1:N:0:ACGT\tRG:Z:x\tXY:i:5
+ACGT
++
+IIII
+@r2 2:Y:0:GG\tRG:Z:y
+AC
++
+II
+@r3 1:N:0:TT
+ACGTACGTAC
++
+IIIIIIIIII
+=== casava_aux_dbl.fq
+@r1 1:N:0:ACGT\t\tRG:Z:x\tXY:i:5
+ACGT
++
+IIII
+@r2 2:Y:0:GG\t\tRG:Z:y
+AC
++
+II
+=== casava_sp.fq
+@r1 1:N:0:ACGT RG:Z:x\tXY:i:5
+ACGT
++
+IIII
+=== casava_sp_dbl.fq
+@r1 1:N:0:ACGT  RG:Z:x\tXY:i:5
+ACGT
++
+IIII
+=== same.fq
+@s1
+AC
++
+II
+=== casava_var.fq
+@a 1:N:0:2\tXX:i:1
+A
++
+I
+@b 3:N:12:AC+GT\tXX:i:2
+A
++
+I
+@c 1:X:0:AC
+A
++
+I
+@d 1:N: 7:AC
+A
++
+I
+@e 1:N:-1:AC
+A
++
+I
+@f 1:N:0:
+A
++
+I
+@g 18Y20:AC
+A
++
+I
+@h 1:N:0
+A
++
+I
+@i 1:N:0:ACGTACGT extra words
+A
++
+I
+@j 9:N:0:A
+A
++
+I
+@k 1:N:99999999999999999999:AC
+A
++
+I
+@m/2 1:N:0:AC
+A
++
+I
+@n 1:N:0:ac-gt\tYY:Z:q
+A
++
+I
+=== casava_var_dbl.fq
+@a 1:N:0:2\tXX:i:1
+A
++
+I
+@b 3:N:12:AC+GT\t\tXX:i:2
+A
++
+I
+@c 1:X:0:AC
+A
++
+I
+@d 1:N: 7:AC
+A
++
+I
+@e 1:N:-1:AC
+A
++
+I
+@f 1:N:0:
+A
++
+I
+@g 18Y20:AC
+A
++
+I
+@h 1:N:0
+A
++
+I
+@i 1:N:0:ACGTACGT  extra words
+A
++
+I
+@j 9:N:0:A
+A
++
+I
+@k 1:N:99999999999999999999:AC
+A
++
+I
+@m/2 1:N:0:AC
+A
++
+I
+@n 1:N:0:ac-gt\t\tYY:Z:q
+A
++
+I
+=== suffix.fq
+@a/1
+A
++
+I
+@b/2 1:N:0:AC
+A
++
+I
+@c/3
+A
++
+I
+@d/0
+A
++
+I
+@e/x
+A
++
+I
+@/1
+A
++
+I
+@ab/12
+A
++
+I
+@x/1 comment
+A
++
+I
+=== inter.fq
+@a/1
+AC
++
+II
+@a/2
+GG
++
+II
+@b/1
+T
++
+#
+@b/2
+TT
++
+##
+=== r1.fq
+@r1/1
+ACGT
++
+IIII
+@r2/1
+AC
++
+II
+=== r1.fq.gz
+@r1 1:N:0:AA
+ACGT
++
+IIII
+@r2 1:N:0:CC
+AC
++
+II
+=== r2.fq
+@r1/2
+TTTT
++
+IIII
+@r2/2
+GG
++
+II
+=== r2.fq.bgz
+@r1 2:N:0:AA
+TTTT
++
+IIII
+@r2 2:N:0:CC
+GG
++
+II
+=== r2short.fq
+@r1/2
+TTTT
++
+IIII
+=== r1_fa.fa
+>r1
+ACGT
+>r2
+AC
+=== i1.fq
+@r1
+AAC
++
+#$%
+@r2
+G
++
+I
+=== i1short.fq
+@r1
+AAC
++
+#$%
+=== i1_fa.fa
+>r1
+AAC
+>r2
+G
+=== i2.fq
+@r1
+TT
++
+II
+@r2
+CC
++
+II
+=== umi.fq
+@M1:1:FC:1:1101:100:200:ACGTAC 1:N:0:GATT
+ACGT
++
+!!II
+@M1:1:FC:1:1101:100:201:AC+GG#1/1 2:N:7:7
+AC
++
+II
+@M1:1:FC:1:1101:100:202:ac-g1t#2
+A
++
+I
+@M1:1:FC:1:1101:100:203:
+A
++
+I
+@short:1
+A
++
+I
+@M1:1:FC:1:1101:100:204:NNN:extra
+A
++
+I
+=== umi_long.fq
+@M1:1:FC:1:1101:100:200:\L260
+A
++
+I
+=== sra.fq
+@SRR001.1 HWI-1:2:3:4:5:6:7:GGCC length=4
+ACGT
++SRR001.1
+IIII
+@SRR001.2\t\tname/2 x
+AC
++
+II
+@SRR001.3
+A
++
+I
+@noSpace
+A
++
+I
+@SRR1.4 n 1:N:0:AC\tRG:Z:q
+A
++
+I
+=== sra_dbl.fq
+@SRR001.1 HWI-1:2:3:4:5:6:7:GGCC length=4
+ACGT
++SRR001.1
+IIII
+@SRR001.2\t\tname/2 x
+AC
++
+II
+@SRR001.3
+A
++
+I
+@noSpace
+A
++
+I
+@SRR1.4 n 1:N:0:AC\t\tRG:Z:q
+A
++
+I
+=== tags.fq
+@t1 XX:i:-5\tYY:f:1.5\tZZ:B:c,1,2\tbad\tH1:H:ABC\tAA:A:q\tq:Z:short
+AC
++
+II
+@t2 XX:Z:has space\tB1:B:x,1\tCC:i:99999999999
+A
++
+I
+@t3 XX:i:5 YY:i:6
+A
++
+I
+@t4 \x80X:i:1\tYY:i:2
+A
++
+I
+@t5 XX:i:\tYY:Z:\tHH:H:\tZZ:Z:x
+A
++
+I
+@t6 XX:d:1e400\tYY:f:nan\tZZ:f:0x1p3\tZD:d:-0
+A
++
+I
+@t7 AB:Z:x\tCD:Z:y\tXX:A:\tYY:c:5\tZZ:S:7\tQQ:a:z
+A
++
+I
+=== aux_ws.fq
+@w XX:i:1 YY:i:2\tZZ:i:3
+A
++
+I
+=== tagtest.fq
+@t XX:Z5abc\tXY2Z8hi\tYY:i:1
+AC
++
+II
+@u 2:Z:3\tA*:Z0x\t*0:i8\tZZ:Z:z
+A
++
+I
+=== bvals.fq
+@b1 XX:B:c\tYY:B:c,\tZZ:B:f,1.5,2
+A
++
+I
+@b2 XX:B:c,1,999
+A
++
+I
+=== order.fq
+@o1 XO:i:70000
+A
++
+I
+@o2 XO:i:-5
+A
++
+I
+@o3 XO:A:x
+A
++
+I
+=== multi.fa
+>chr1 desc here
+ACGT
+NNNN
+
+ac
+>chr2
+>chr3 XX:i:3\tYY:Z:a b
+TTT
+=== multi.fa.bgz
+>chr1 desc here
+ACGT
+NNNN
+
+ac
+>chr2
+>chr3 XX:i:3\tYY:Z:a b
+TTT
+=== crlf.fq
+@c1 1:N:0:AC\tRG:Z:r\r
+ACGT\r
++\r
+IIII\r
+@c2\r
+GG\r
++x\r
+II\r
+=== crlf_dbl.fq
+@c1 1:N:0:AC\t\tRG:Z:r\r
+ACGT\r
++\r
+IIII\r
+@c2\r
+GG\r
++x\r
+II\r
+=== ml.fq
+@m1
+AC
+GT
++
+II
+II
+@m2
+A
++
+\x7f
+@m3
+ACG
++
+I
+II
+=== last.noeol.fq
+@l1
+AC
++
+II
+=== last.noeol.fq.gz
+@l1
+AC
++
+II
+=== last.noeol.fa
+>l1
+AC
+=== trunc_seq.fq
+@t1
+ACGT
+=== trunc_qual.fq
+@t1
+ACGT
++
+III
+=== qual_long.fq
+@q
+AC
++
+III
+@q2
+A
++
+I
+=== noplus.fq
+@n
+ACGT
+IIII
+@n2
+AC
++
+II
+=== badprefix.fq
+@ok
+A
++
+I
+xx
+A
++
+I
+=== blank_between.fq
+@a
+A
++
+I
+
+@b
+A
++
+I
+=== fasta_blank.fa
+>a
+
+
+AC
+
+>b
+
+=== fasta_noseq.fa
+>a
+>b
+AC
+=== nul.fq
+@n\0x 1:N:0:AC\0GT\tRG:Z:r
+AC
++
+II
+@m 1:N:0:AC\tXX:Z:a\0b\tYY:i:1
+A
++
+I
+=== longname.fq
+@\L255
+A
++
+I
+=== name254.fq
+@\L254
+A
++
+I
+=== emptyname.fq
+@
+A
++
+I
+@ comment
+A
++
+I
+=== emptyseq.fq
+@e1
+
++
+
+@e2
+A
++
+I
+=== empty.fq
+\EOF
+=== empty.fq.gz
+\EOF
+=== notfastq.txt
+hello
+=== nohdr.sam
+r1\t4\t*\t0\t0\t*\t*\t0\t0\tACGT\tIIII\tXX:i:1
+r2\t4\t*\t0\t0\t*\tchrZ\t5\t0\tAC\tII
+=== nohdr2.sam
+r1\t0\tchr1\t5\t0\t4M\t*\t0\t0\tACGT\tIIII
+=== hdr.sam
+@SQ\tSN:chr1\tLN:100
+r1\t0\tchr1\t5\t0\t4M\t*\t0\t0\tACGT\tIIII

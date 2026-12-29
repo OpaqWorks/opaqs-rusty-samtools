@@ -1,0 +1,293 @@
+- mpileup -B -Q0 -x -f ce.fa ce#large_seq.bam
+- mpileup -Q0 -x -f ce.fa ce#unmap.bam
+- mpileup -Q0 -x -f ce.fa ce#unmap1.bam
+- mpileup -Q0 -x -f ce.fa ce#unmap2.bam
+- mpileup -Q0 -x -f c1.fa c1#clip.bam
+- mpileup -Q0 -x -f c1.fa c1#pad1.bam
+- mpileup -Q0 -x -f c1.fa c1#pad2.bam
+- mpileup -Q0 -x -f c1.fa c1#pad3.bam
+- mpileup -Q0 -x -f xx.fa xx#minimal.bam
+- mpileup -Q0 -x -f xx.fa xx#triplet.bam
+- mpileup -x mpileup.1.bam
+- mpileup -x mpileup.1.bam mpileup.2.bam mpileup.3.bam
+- mpileup -x -f mpileup.ref.fa mpileup.1.bam
+- mpileup -x -B -f mpileup.ref.fa mpileup.1.bam
+- mpileup -x -6 -f mpileup.ref.fa mpileup.1.bam
+- mpileup -x -E -f mpileup.ref.fa mpileup.1.bam
+- mpileup -x -R -f mpileup.ref.fa mpileup.1.bam
+- mpileup -f mpileup.ref.fa overlap50.bam
+- mpileup -x -f mpileup.ref.fa overlap50.bam
+- mpileup -x -6 -f mpileup.ref.fa overlapIllumina.bam
+- mpileup -x -Q0 anomalous.bam
+- mpileup -A -x -Q0 anomalous.bam
+- mpileup -B -x -Q1 -f mpileup.ref.fa mpileup.1.bam
+- mpileup -q 61 1read.bam
+- mpileup -q 60 1read.bam
+- mpileup -Q 7 1read.bam
+- mpileup -Q 8 1read.bam
+- mpileup -x -f mpileup.ref.fa mpileup-E.bam
+- mpileup -E -x -f mpileup.ref.fa mpileup-E.bam
+- mpileup -x -r 17 mpileup.1.bam
+- mpileup -x -r 17:4000 mpileup.1.bam
+- mpileup -x -r 17:4,000-4,010 mpileup.1.bam
+- mpileup -l regions ce#5b.bam
+- mpileup -l regions -r CHROMOSOME_V:40-60 ce#5b.bam
+- mpileup -l regions -r CHROMOSOME_I:40-60 ce#5b.bam
+- mpileup -x --rf 0x10 mpileup.1.sam
+- mpileup -x --ff 0x714 mpileup.1.sam
+- mpileup -x -d 8500 -B -f mpileup.ref.fa deep.sam
+- mpileup -Q0 -s -x -f mpileup.ref.fa mpileup.1.bam
+- mpileup -Q0 -O -x -f mpileup.ref.fa mpileup.1.bam
+- mpileup --output-BP output-BP.sam
+- mpileup --output-BP-5 output-BP.sam
+- mpileup --reverse-del mpileup.1.bam
+- mpileup -O --output-extra POS,FLAG,NM,QNAME,RG,ENDPOS view.001.sam
+- mpileup -Q40 -r 17:1-4200 -f mpileup.ref.fa -a mpileup.1.bam
+- mpileup -ABQ0 -a xx#depth1.sam
+- mpileup -ABQ0 -a xx#depth2.sam
+- mpileup -ABQ0 -a xx#depth1.sam xx#depth2.sam
+- mpileup -ABQ0 -aa xx#depth1.sam
+- mpileup -ABQ0 -aa xx#depth2.sam
+- mpileup -ABQ0 -aa xx#depth1.sam xx#depth2.sam
+- mpileup -ABQ0 -a -r xx:5-16 xx#depth1.bam xx#depth2.bam
+- mpileup -ABQ0 -a -l xx.bed xx#depth1.bam xx#depth2.bam
+- mpileup -ABQ0 -a -r xx:8-13 xx#depth1.bam xx#depth2.bam
+- mpileup -ABQ0 -a -l xx.bed2 xx#depth1.bam xx#depth2.bam
+- mpileup -ABQ0 -a -a -r xx:5-16 xx#depth1.bam xx#depth2.bam
+- mpileup -ABQ0 -a -a -l xx.bed xx#depth1.bam xx#depth2.bam
+- mpileup -ABQ0 -a -s xx#depth1.sam xx#depth2.sam
+- mpileup -ABQ0 -a -O xx#depth1.sam xx#depth2.sam
+- mpileup -ABQ0 -a -sO xx#depth1.sam xx#depth2.sam
+- mpileup -ABQ0 xx#depth3.bam
+- mpileup -ABQ0 -a xx#depth3.bam
+- mpileup -ABQ0 -aa xx#depth3.bam
+- mpileup -ABQ0 -r xy:5-6 xx#depth3.bam
+- mpileup -ABQ0 -a -r xy:5-6 xx#depth3.bam
+- mpileup -ABQ0 -aa -r xy:5-6 xx#depth3.bam
+- mpileup -ABQ0 -r xx:4-10 xx#depth3.bam
+- mpileup -ABQ0 -a -r xx:4-10 xx#depth3.bam
+- mpileup -ABQ0 -aa -r xx:4-10 xx#depth3.bam
+- mpileup -ABQ0 -r xx:9 xx#depth3.bam
+- mpileup -ABQ0 -a -r xx:9 xx#depth3.bam
+- mpileup -ABQ0 -aa -r xx:9 xx#depth3.bam
+- mpileup -ABQ0 -l xx.bed3 xx#depth3.bam
+- mpileup -ABQ0 -aa -l xx.bed3 xx#depth3.bam
+- mpileup -ABQ0 -a -l xx.bed3 xx#depth3.bam
+- mpileup -aB -f mp_2018.fa mp_2018.sam
+- mpileup -aaB -f mp_2018.fa mp_2018.sam
+- mpileup -ABQ0 -f mp.fa mp_D.sam
+- mpileup -ABQ0 -f mp.fa mp_DI.sam
+- mpileup -ABQ0 -f mp.fa mp_I.sam
+- mpileup -ABQ0 -f mp.fa mp_ID.sam
+- mpileup -ABQ0 -f mp.fa mp_N.sam
+- mpileup -ABQ0 -f mp.fa mp_N2.sam
+- mpileup -ABQ0 -f mp.fa mp_P.sam
+- mpileup -ABQ0 --reverse-del -f mp.fa mp_ID_rev.sam
+- mpileup --no-output-del mpileup.1.bam
+- mpileup --no-output-del --no-output-del mpileup.1.bam
+- mpileup --no-output-ins mpileup.1.bam
+- mpileup --no-output-ins --no-output-ins mpileup.1.bam
+- mpileup --no-output-del --no-output-del --no-output-ins --no-output-ins mpileup.1.bam
+- mpileup --no-output-ends mpileup.1.bam
+- mpileup -x -Q0 --output-mods mod1.sam
+- mpileup -x -Q0 --output-mods --no-output-ins-mods mod1.sam
+- mpileup -Ba -f beyond_ref.fa beyond_ref.sam
+- mpileup -Baa -f beyond_ref.fa beyond_ref.sam
+- mpileup -B -f Issue2363.fa Issue2363.sam
+- mpileup overlap.bam
+- mpileup
+- mpileup -Z
+- mpileup --frob x.bam
+- mpileup -B -E x.bam
+- mpileup -x
+- mpileup nonexist.bam
+- mpileup -C 50 -f mpileup.ref.fa mpileup.1.bam
+- mpileup -M -s -O --output-QNAME --output-extra FLAG,RNAME,POS,MAPQ,RNEXT,PNEXT,RLEN,ENDPOS,MM,ML,XX mod1.sam
+- mpileup --output-extra MM --output-sep ; --output-empty . -Q0 mod1.sam
+- mpileup -d 0 -x mpileup.1.bam
+- mpileup -d 3 mpileup.1.bam
+- mpileup -q 20 -Q 20 --ff UNMAP mpileup.1.bam mpileup.2.bam
+- mpileup --ignore-overlaps -f mpileup.ref.fa overlap50.bam
+- mpileup --output-b mpileup.1.bam
+- mpileup --output-BP-5 --output-bp mpileup.1.bam
+- mpileup -r 17:100-150 -f mpileup.ref.fa mpileup.1.bam mpileup.2.bam mpileup.3.bam
+- depth xx#depth1.sam
+- depth xx#depth2.sam
+- depth xx#depth1.sam xx#depth2.sam
+- depth -r xx:5-16 xx#depth1.bam xx#depth2.bam
+- depth -b xx.bed xx#depth1.sam xx#depth2.sam
+- depth -r xx:8-13 xx#depth1.bam xx#depth2.bam
+- depth -b xx.bed2 xx#depth1.sam xx#depth2.sam
+- depth -a -r xx:5-16 xx#depth1.bam xx#depth2.bam
+- depth -a -b xx.bed xx#depth1.bam xx#depth2.bam
+- depth -a -r xx:8-13 xx#depth1.bam xx#depth2.bam
+- depth -a -b xx.bed2 xx#depth1.bam xx#depth2.bam
+- depth -a xx#depth3.bam
+- depth -a -a xx#depth1.bam xx#depth2.bam
+- depth -a -a -r xx:5-16 xx#depth1.bam xx#depth2.bam
+- depth -a -a -b xx.bed xx#depth1.bam xx#depth2.bam
+- depth xx#depth3.bam
+- depth -aa xx#depth3.bam
+- depth -r xy:5-6 xx#depth3.bam
+- depth -a -r xy:5-6 xx#depth3.bam
+- depth -aa -r xy:5-6 xx#depth3.bam
+- depth -r xx:4-10 xx#depth3.bam
+- depth -a -r xx:4-10 xx#depth3.bam
+- depth -aa -r xx:4-10 xx#depth3.bam
+- depth -r xx:9 xx#depth3.bam
+- depth -a -r xx:9 xx#depth3.bam
+- depth -aa -r xx:9 xx#depth3.bam
+- depth -b xx.bed3 xx#depth3.bam
+- depth -aa -b xx.bed3 xx#depth3.bam
+- depth -a -b xx.bed3 xx#depth3.bam
+- depth -aa xx#depth-noreads.bam
+- depth -J depth_del.sam
+- depth depth_del.sam
+- depth -s xx#depth4.sam
+- depth -s xx#depth5.sam
+- depth xx#depth4.sam
+- depth -g QCFAIL xx#depth4.sam
+- depth -G 2048 xx#depth4.sam
+- depth --excl-flags SUPPLEMENTARY xx#depth4.sam
+- depth --incl-flags PROPER_PAIR xx#depth4.sam
+- depth --incl-flags 2050 xx#depth4.sam
+- depth --require-flags PROPER_PAIR,READ1 xx#depth4.sam
+- depth -H -q 10 -Q 5 -l 3 mpileup.1.bam mpileup.2.bam
+- depth -H -X xx#depth1.bam xx#depth2.bam xx#depth1.bam.bai xx#depth2.bam.bai
+- depth -r 17:100-200 -X mpileup.1.bam mpileup.1.bam.bai
+- depth -a -J -s mpileup.1.bam mpileup.2.bam mpileup.3.bam
+- depth -aa -q 20 ce#5b.bam
+- depth
+- depth -Z
+- depth -g FOO x.bam
+- depth nonexist.bam
+- depth -r nosuch:1-5 mpileup.1.bam
+- depth -r 17 mpileup.1.sam
+- bedcov bedcov.bed bedcov.bam
+- bedcov -j bedcov.bed bedcov.bam
+- bedcov -g512 -G2048 bedcov_gG.bed bedcov.bam
+- bedcov -c bedcov_gG.bed bedcov.bam
+- bedcov -H bedcov.bed bedcov.bam
+- bedcov -H -d 2 -c bedcov.bed bedcov.bam bedcov.bam
+- bedcov -X -d 0 bedcov.bed bedcov.bam bedcov.bam.bai
+- bedcov -Q 30 --max-depth 3 bedcov.bed bedcov.bam
+- bedcov xx.bed xx#depth1.bam xx#depth2.bam
+- bedcov -c -d 1 -H xx.bed3 xx#depth3.bam
+- bedcov
+- bedcov -Z x y
+- bedcov -g 9999 x y
+- bedcov nosuch.bed bedcov.bam
+- bedcov bedcov.bed nosuch.bam
+- bedcov regions ce#5b.bam
+- coverage sample.sam
+- coverage --min-depth 1 sample.sam
+- coverage --min-depth 2 sample.sam
+- coverage --min-depth 2 -Q 8 -q 45 sample.sam
+- coverage --min-depth 1 sample.sam sample1.sam
+- coverage --min-depth 4 sample.sam sample1.sam
+- coverage mpileup.1.bam mpileup.2.bam
+- coverage -m mpileup.1.bam
+- coverage -m -A mpileup.1.bam
+- coverage -D -w 30 mpileup.1.bam
+- coverage -m -r 17:100-2000 mpileup.1.bam
+- coverage -r 17:100-2000 mpileup.1.bam
+- coverage -r 17 -H mpileup.1.bam
+- coverage -m -r 17:50000-60000 mpileup.1.bam
+- coverage -r 17:50000-60000 mpileup.1.bam
+- coverage -w 7 xx#depth3.bam
+- coverage -m xx#depth3.bam
+- coverage -A -w 13 ce#5b.bam
+- coverage --rf 2 --ff 0 -d 3 -l 30 mpileup.1.bam
+- coverage
+- coverage -Z
+- coverage --frob
+- coverage -q
+- coverage --min-MQ
+- coverage -h
+- coverage nonexist.bam
+- coverage -r nosuch mpileup.1.bam
+- coverage -r 17 mpileup.1.sam
+- coverage -r . mpileup.1.bam
+- coverage -r * mpileup.1.bam
+- coverage --verbosity x mpileup.1.bam
+unsorted depth unsorted.sam
+- depth unsorted2.sam
+- depth unsorted3.sam
+- mpileup unsorted.sam
+- mpileup unsorted2.sam
+- mpileup unsorted3.sam
+- coverage unsorted2.sam
+- bedcov xx.bed unsorted2.sam
+zerom depth zerom.sam
+zerom depth -a zerom.sam
+- mpileup -B zerom.sam
+d4 depth -q 5 seqstar.sam
+- depth seqstar.sam
+- mpileup -B -Q0 seqstar.sam
+d4 mpileup -C 50 -f c.fa seqstar.sam
+- mpileup -f c.fa seqstar.sam
+- coverage seqstar.sam
+- mpileup -B pairstar.sam
+- mpileup -B -Q0 pairstar.sam
+d4 mpileup -f c.fa bqzq.sam
+- mpileup -f c.fa -E bqzq.sam
+- mpileup -b list_ok.txt
+- mpileup -b list_bad.txt
+- mpileup -b list_empty.txt
+- mpileup -b nolist.txt
+- depth -f list_ok.txt
+- depth -f list_bad.txt
+- coverage -b list_ok.txt
+- coverage -b list_bad.txt
+- coverage -b list_empty.txt
+- coverage -b nolist.txt
+- mpileup -G rg.txt mpileup.1.bam
+- mpileup -G norg.txt mpileup.1.bam
+- mpileup -l nobed.bed mpileup.1.bam
+- mpileup -f nofa.fa mpileup.1.bam
+- mpileup -o . mpileup.1.bam
+- depth -o . mpileup.1.bam
+- coverage -o . mpileup.1.bam
+- mpileup -o out.txt mpileup.1.bam
+- depth -o out.txt -a mpileup.1.bam
+- coverage -o out.txt mpileup.1.bam
+- coverage -o out.txt -m -r 17:50000-60000 mpileup.1.bam
+- mpileup -r 17 mpileup.1.sam
+- mpileup --rf FOO mpileup.1.bam
+- mpileup --ff 0x4,BAR mpileup.1.bam
+- mpileup -b list_ok.txt -X
+- mpileup -X mpileup.1.bam
+- mpileup --output-extra QNAME,CIGAR,ZZZ,X mpileup.1.bam
+- mpileup -f mp.fa mpileup.1.bam
+- mpileup -B -r 17:1-100 -aa mpileup.1.bam mpileup.2.bam
+- mpileup -d 1000000 mpileup.1.bam mpileup.2.bam
+- mpileup cut.bam
+- mpileup -r 17:1-5000 cut.bam
+- depth cut.bam
+- depth -r 17 cut.bam
+- bedcov xx.bed cut.bam
+- coverage cut.bam
+- mpileup --output-sep= --output-extra NM,RG mpileup.1.bam
+- mpileup -M -r 17:100-200 mpileup.1.bam
+- depth -H -f list_ok.txt
+- mpileup --output-extra NM --output-extra RG,FLAG mpileup.1.bam
+- depth -f list_ok.txt -X
+- depth -X mpileup.1.bam
+- depth -H -X mpileup.1.bam
+- depth -d 5 -m 3 xx#depth1.sam
+- <mpileup.1.sam mpileup -x -
+- <mpileup.1.sam depth -
+- <mpileup.1.sam coverage -
+- <mpileup.1.bam bedcov xx.bed -
+- <xx.bed mpileup -l - xx#depth1.sam
+- mpileup -B --reference mpileup.ref.fa mpileup.1.bam
+- mpileup --input-fmt-option filter=flag.reverse mpileup.1.bam
+- depth --input-fmt-option filter=mapq>30 mpileup.1.bam
+- coverage --input-fmt-option filter=flag.reverse mpileup.1.bam
+- bedcov --input-fmt-option filter=pos>4000 xx.bed mpileup.1.bam
+- mpileup --verbosity 0 -f mp.fa mpileup.1.bam
+- depth -@ 2 xx#depth1.sam
+- mpileup -@ 2 xx#depth1.sam
+- coverage --threads 2 xx#depth1.sam
+- mpileup -B -Q0 ovmm.sam
+- mpileup -B -Q0 ovmm2.sam

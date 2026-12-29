@@ -1,0 +1,44 @@
+name: speed
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SAMTOOLS_SHA256: 8bbd2b3cb447953149a74ab0b00e3ec4e88a789a27b8373a31fa6b5b2dee02b1
+  READS: https://ftp-trace.ncbi.nlm.nih.gov/ReferenceSamples/giab/data/AshkenazimTrio/HG002_NA24385_son/NIST_HiSeq_HG002_Homogeneity-10953946/NHGRI_Illumina300X_AJtrio_novoalign_bams/HG002.hs37d5.60x.1.bam
+  CHR20: https://ftp.ensembl.org/pub/grch37/release-87/fasta/homo_sapiens/dna/Homo_sapiens.GRCh37.dna.chromosome.20.fa.gz
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [a, b, c]
+    steps:
+      - uses: actions/checkout@v4
+      - name: samtools 1.25 from the official release, with libdeflate
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq libncurses-dev libbz2-dev liblzma-dev libcurl4-openssl-dev zlib1g-dev libdeflate-dev
+          curl -fsSLo samtools.tar.bz2 https://github.com/samtools/samtools/releases/download/1.25/samtools-1.25.tar.bz2
+          echo "$SAMTOOLS_SHA256  samtools.tar.bz2" | sha256sum -c
+          tar -xjf samtools.tar.bz2 && cd samtools-1.25 && ./configure > /dev/null && make -j4 > make.log 2>&1
+          ./samtools version | grep -iE '^samtools|HTSlib compilation|deflate|CFLAGS' | sort -u
+      - name: The released Linux package of this program
+        run: |
+          curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.3/OpaqsRustySamtools-1.0.3-linux-x86_64.tar.gz | tar -xz
+          cd OpaqsRustySamtools-1.0.3 && sha256sum -c SHA256SUMS.txt
+      - name: HG002 reads (Genome in a Bottle), 4 Mb of chromosome 20
+        run: |
+          W=/dev/shm/w; mkdir $W; S=$PWD/samtools-1.25/samtools
+          curl -fsSL "$CHR20" | gzip -dc > $W/ref.fa && $S faidx $W/ref.fa
+          for i in 1 2 3; do (cd $W && $S view -b --no-PG -o in.bam "$READS" 20:30000000-34000000) && break; sleep 20; done
+          cd $W; $S index in.bam; $S view -b -o small.bam in.bam 20:31000000-31500000; $S index small.bam
+          $S collate -@ 4 -o mix.bam in.bam; $S fixmate -@ 4 -m mix.bam f.bam; $S sort -@ 4 -o mate.bam f.bam; rm f.bam
+          $S view -@ 4 -C -T ref.fa -o in.cram in.bam; $S view -c in.bam; ls -l; df -h /dev/shm | tail -1; lscpu | grep -E 'Model name|^CPU\(s\)'
+      - name: Measure
+        run: bash .github/speed.sh "$PWD/samtools-1.25/samtools" "$PWD/OpaqsRustySamtools-1.0.3/OpaqsRustySamtools" /dev/shm/w ${{ matrix.group }}

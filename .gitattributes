@@ -1,0 +1,2 @@
+# the tests compare bytes: no line end is ever changed
+* -text

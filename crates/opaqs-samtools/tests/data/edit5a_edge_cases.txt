@@ -1,0 +1,423 @@
+# Fixed cases of phase 5a (fixmate, calmd, depad, rmdup): "FACTS ARGS...". FACTS is "-" or
+# a comma list of facts the case has: same (an output that is the input), mods (base
+# modification tags C may take outside the record), noref (a mapped read without a
+# reference), seqstar, pastend, softonly, freed (rmdup keys of freed reads), long (a value
+# beyond 32 bits), mdstale (a markdup chain that names a read already written), ties (a
+# qsort whose equal elements reach the output), acnoseq / aclost / acbad (ampliconclip: a
+# read without SEQ, a CIGAR that ends in D, a statistics file that cannot be made), asmany /
+# aswrap / asout (ampliconstats: a BED of 13 references or more, -a and -l that wrap, reads
+# outside their reference). "<FILE" / "|FILE" as the first argument feeds FILE on standard input
+# redirected / through a pipe. The fixtures are in edit5a_fixtures.txt.
+#
+# fixmate
+- fixmate
+- fixmate pairs.sam
+- fixmate -x pairs.sam out.bam
+- fixmate --sanitize all pairs.sam out.bam
+- fixmate -z bogus pairs.sam out.bam
+- fixmate -z pos,bogus pairs.sam out.bam
+- fixmate -O sam pairs.sam -
+- fixmate -O sam pairs.bam -
+- fixmate --no-PG -O sam -rpcm pairs.sam -
+- fixmate --no-PG -cO sam pairs.sam -
+- fixmate --no-PG -O sam -z off pairs.sam -
+- fixmate --no-PG -u pairs.sam -
+- fixmate --no-PG -u pairs.sam out.bam
+- fixmate --no-PG -u pairs.sam out.sam
+- fixmate --no-PG pairs.sam out.sam.gz
+- fixmate --no-PG -O bam,level=0 pairs.sam out.sam
+- fixmate -O cram pairs.sam out.cram
+- fixmate -O fastq pairs.sam -
+- fixmate -O vcf pairs.sam -
+- fixmate --write-index -O sam pairs.sam out.sam
+- fixmate -@ 2 -O sam pairs.sam -
+- fixmate -@ x -O sam pairs.sam -
+- fixmate nosuch.sam -
+- fixmate pairs.sam nodir/out.bam
+- fixmate pairs.sam adir
+- fixmate -O sam coord.sam -
+- fixmate -O sam empty.sam -
+- <pairs.bam fixmate -O sam - -
+- |pairs.bam fixmate -O sam - -
+- fixmate -O sam --input-fmt-option filter=flag.paired pairs.sam -
+- fixmate -O sam --input-fmt-option filter=bogus( pairs.sam -
+noref fixmate -z off -O sam noref.sam -
+- fixmate -O sam noref.sam -
+- fixmate -O sam -z pos noref.sam -
+- fixmate --no-PG big.sam out.bam
+- |big.sam fixmate --no-PG - out.bam
+- |pairs.bam fixmate --no-PG -O sam - -
+- fixmate --no-PG -O sam big.sam -
+mods fixmate --no-PG -M -O sam mods.sam -
+mods fixmate --no-PG -M -z off -O sam mods.sam -
+mods,long fixmate --no-PG -M -O sam mods.sam -
+same fixmate pairs.sam pairs.sam
+same fixmate --no-PG pairs.bam ./pairs.bam
+# calmd
+- calmd
+- fillmd
+- calmd md.sam
+- calmd -x md.sam c.fa
+- calmd md.sam c.fa
+- calmd md.bam c.fa
+- calmd -e md.sam c.fa
+- calmd -eQ md.sam c.fa
+- calmd -d md.sam c.fa
+- calmd -q md.sam c.fa
+- calmd -N md.sam c.fa
+- calmd -n 1 md.sam c.fa
+seqstar,pastend calmd -r md.sam c.fa
+seqstar,pastend calmd -rA md.sam c.fa
+seqstar,pastend calmd -rAE md.sam c.fa
+- calmd -C 50 md.sam c.fa
+seqstar calmd -r mdd4.sam c.fa
+seqstar calmd -C 50 mdd4.sam c.fa
+pastend calmd -r mdpast.sam c.fa
+- calmd -C 50 mdpast.sam c.fa
+- calmd -e mdpast.sam c.fa
+- calmd -C 10 md.sam c.fa
+- calmd -C 50 md.sam nochr2.fa
+- calmd -r md.sam nochr2.fa
+- calmd md.sam nochr2.fa
+- calmd mdbackwards.sam c.fa
+- calmd --no-PG mdquirk.sam c.fa
+- calmd --no-PG -r bqzq.sam c.fa
+# the errno of "BAQ alignment failed": a .fai fai_load built (ENOENT), the ERANGE of -n/-C,
+# the ESPIPE of a BAM pipe, probaln's EINVAL for the int positions of reads beyond 2^31
+- calmd -Q -r -q -n 0 --no-PG -@ 0 --reference c_nofai.fa bqzq.sam
+- <bqzq.sam calmd -e -r -C -1 --reference c_nofai.fa -
+- calmd --no-PG -r -n 99999999999999999999 bqzq.sam c.fa
+- |bqzq.sam calmd --no-PG -r -C -99999999999999999999 - c.fa
+- calmd --no-PG -r -n 99999999999999999999 bqzq.bam c.fa
+- |bqzq.bam calmd --no-PG -r -n 5 - c.fa
+- calmd --no-PG -b -r bigbaq.sam c.fa
+- calmd --no-PG -b -e -A -r bigbaq.sam c.fa
+- |bigbaq.sam calmd --no-PG -b -e -A -r - c.fa
+- <bigbaq.sam calmd --no-PG -r - c.fa
+- calmd --no-PG -r -E bigbaq.sam c_nofai.fa
+- calmd -q -e --no-PG md.sam c.fa
+- calmd -b mdbackwards.sam c.fa
+- calmd -u mdbackwards.sam c.fa
+- calmd md.sam c_nofai.fa
+- calmd md.sam nosuch.fa
+- calmd nosuch.sam c.fa
+- calmd --reference c.fa md.sam
+- calmd --no-PG nosq.sam c.fa
+- calmd nosq.sam c.fa
+- calmd empty.sam c.fa
+- calmd --no-PG empty.sam c.fa
+- calmd --output-fmt cram md.sam c.fa
+- calmd --output-fmt vcf md.sam c.fa
+- calmd -@ 2 md.sam c.fa
+long calmd -n 4294967297 md.sam c.fa
+long calmd -C 4294967297 md.sam c.fa
+- <md.bam calmd - c.fa
+- |md.bam calmd - c.fa
+# depad
+- depad
+- pad2unpad
+- depad -?
+- depad -s pad.sam
+- depad -s -? pad.sam
+- depad -s -x pad.sam
+- depad -s --threads 3 pad.sam
+- depad -T pad.fa -s pad.sam
+- depad -T pad.fa pad.sam
+- depad -T pad.fa -u pad.bam
+- depad -T pad.fa -1 pad.bam
+- depad -T pad.fa -s -S pad.sam
+- depad -T pad.fa -s --no-PG pad.sam
+- depad -T padbad.fa -s pad.sam
+- depad -T padshort.fa -s pad.sam
+- depad -T nosuch.fa -s pad.sam
+- depad -s padnoemb.sam
+- depad -T pad.fa -s padnoemb.sam
+- depad -T pad.fa -s padins.sam
+- depad -u -s pad.sam
+- depad -1 -s pad.sam
+- depad -C -T pad.fa pad.sam
+- depad -T pad.fa -o out.bam --write-index pad.sam
+- depad -T pad.fa -o out.sam --write-index pad.sam
+- depad -T pad.fa --write-index pad.sam
+- depad -T pad.fa -o adir pad.sam
+- depad -T pad.fa -o nodir/x.bam pad.sam
+- depad nosuch.sam
+- depad -s empty.sam
+softonly depad -T pad.fa -s padsoft1.sam
+softonly depad -T pad.fa -s padsoft2.sam
+pastend depad -T pad.fa -s padpast.sam
+- <pad.bam depad -T pad.fa -s -
+- |pad.bam depad -T pad.fa -s -
+same depad -T pad.fa -s -o pad.sam pad.sam
+# rmdup
+- rmdup
+- rmdup x
+- rmdup -x a b
+- rmdup -O sam dup.sam -
+- rmdup --threads 2 dup.sam -
+- rmdup --no-PG --output-fmt sam dup.sam -
+- rmdup --output-fmt sam dup.bam -
+- rmdup -s --no-PG --output-fmt sam dup.sam -
+- rmdup -S --no-PG --output-fmt sam dup.sam -
+- rmdup --no-PG --output-fmt sam manylib.sam -
+- rmdup -s --no-PG --output-fmt sam manylib.sam -
+- rmdup --no-PG dup.sam out.bam
+- rmdup --no-PG dup.sam out.sam
+- rmdup --no-PG --write-index dup.sam out.bam
+- rmdup --output-fmt cram dup.sam out.cram
+- rmdup nosuch.sam -
+- rmdup nosq.sam -
+- rmdup empty.sam -
+- rmdup dup.sam nodir/x.bam
+freed rmdup --no-PG --output-fmt sam dupunsorted.sam -
+freed rmdup --no-PG --output-fmt sam bigisize.sam -
+- rmdup -s --no-PG --output-fmt sam dupunsorted.sam -
+- <dup.bam rmdup --no-PG --output-fmt sam - -
+- |dup.bam rmdup --no-PG --output-fmt sam - -
+same rmdup dup.sam dup.sam
+# markdup (phase 5b)
+mdstale markdup --no-PG -O sam -l 10 -t mdstale.sam -
+mdstale markdup --no-PG -O sam -l 10 -d 100 mdstale.sam -
+mdstale markdup --no-PG -O sam -l 10 -t -d 100 mdstaleu.sam -
+mdstale markdup --no-PG -O sam -l 10 -d 100 mdstaleu.sam -
+- markdup --no-PG -O sam -l 10 --no-multi-dup -t mdstale.sam -
+mdstale markdup --no-PG -O sam -l 10 -t -d 100 -S mdstale.sam -
+long markdup --no-PG -O sam -t -d 100 mdwide.sam -
+long markdup --no-PG -O sam -t -d 2147483647 -s mdwide.sam -
+long markdup --no-PG -O sam -d 3000000000 -s mdwide.sam -
+- markdup --no-PG -O sam -t mdties.sam -
+- markdup --no-PG -O sam -t -r -s mdties.sam -
+- markdup --no-PG -O sam -m s -t mdties.sam -
+- markdup --no-PG -O sam mdms.sam -
+- markdup --no-PG -O sam mdmsz.sam -
+- markdup --no-PG -O sam mdmci.sam -
+- markdup --no-PG -O sam -t mdmcbig.sam -
+- markdup --no-PG -O sam -t mddo.sam -
+- markdup --no-PG -O sam -d 100 mddo.sam -
+- markdup --no-PG -O sam -d 100 --barcode-tag BX -s mdwarn.sam -
+- markdup --no-PG -O sam -d 100 --read-coords ([0-9]+):([0-9]+)$ --coords-order xy mdwarn.sam -
+- markdup --no-PG -O sam -d 100 --read-coords ^nomatch(.)(.)(.) mdties.sam -
+- markdup --no-PG -O sam -t --read-coords ^nomatch(.)(.)(.) mdties.sam -
+- markdup --no-PG -O sam mdqn.sam -
+- markdup --no-PG -O sam -S mdunsorted.sam -
+- markdup --no-PG -S -T adir mdunsorted.sam out.bam
+- markdup --no-PG -O sam -S -t -d 100 mdsupp.sam -
+- markdup --no-PG -O sam -S -t -d 100 -r mdsupp.sam -
+- markdup --no-PG -O sam -S --duplicate-count -t mdsupp.sam -
+- markdup --no-PG -O sam -S -T adir mdsupp.sam -
+- markdup --no-PG -O sam -S -T adir/ mdsupp.sam -
+- markdup --no-PG -O sam -S -T nosuchdir/x mdsupp.sam -
+- markdup --no-PG -O sam -S -T adir/pre -s mdsupp.sam -
+- markdup --no-PG -S mdsupp.sam out.bam
+- markdup --no-PG -O sam --barcode-name --move-umi-to-tag mdumi.sam -
+- markdup --no-PG -O sam --barcode-rgx ([ACGT]{7}) --move-umi-to-tag mdumi.sam -
+- markdup --no-PG -O sam --barcode-rgx ([ACGT]{7}) --umi-separator _ --move-umi-to-tag mdumi.sam -
+- markdup --no-PG -O sam --barcode-rgx ([ACGT]{7}) --umi-separator= --move-umi-to-tag mdumi.sam -
+- markdup --no-PG -O sam --move-umi-to-tag mdumi.sam -
+- markdup --no-PG -O sam --barcode-tag BX --barcode-name mdumi.sam -
+- markdup --no-PG -O sam --barcode-tag BX --move-umi-to-tag --barcode-rgx (A) mdumi.sam -
+- markdup --no-PG -O sam -s --use-read-groups mdrg.sam -
+- markdup --no-PG -O sam --json --use-read-groups mdrg.sam -
+- markdup --no-PG -O sam -f stats.txt --use-read-groups mdnorg.sam -
+- markdup --no-PG -O sam -f adir --json mdlib.sam -
+- markdup --no-PG -O sam -s -d 100 mdlib.sam -
+- markdup --no-PG -O sam --json -d 100 -m s mdlib.sam -
+- markdup --no-PG -O sam -s -r -S -d 100 -t mdlib.sam -
+- markdup --no-PG --write-index mdlib.sam out.bam
+- markdup --no-PG --write-index mdlib.sam out.sam
+- markdup --no-PG --write-index mdlib.sam out.sam.gz
+- markdup --no-PG --write-index mdlib.sam -
+- markdup --no-PG -l 0 -O sam mdlib.sam -
+- markdup --no-PG -l -1 -O sam -d -1 mdlib.sam -
+- markdup --no-PG -O sam -m x mdlib.sam -
+- markdup --no-PG -O sam --coords-order zz --read-coords (.) mdlib.sam -
+- markdup --no-PG -O sam --read-coords ( mdlib.sam -
+- markdup --no-PG -O sam mdlib.sam
+- markdup
+same markdup --no-PG mdlib.sam mdlib.sam
+same markdup --no-PG -f mdlib.sam mdlib.sam -
+same markdup --no-PG -f out.sam -O sam mdlib.sam out.sam
+- markdup --no-PG -O sam nosuch.sam -
+- markdup --no-PG mdlib.sam adir
+- <mdlib.sam markdup --no-PG -O sam -s - -
+- |mdlib.sam markdup --no-PG -O sam -s -S - -
+- |mdlib.bam markdup --no-PG -O sam -s -S - -
+- markdup --no-PG -O sam -s -S mdlib.bam -
+long markdup --no-PG -O sam -s -d 100 mdorder1.sam -
+long markdup --no-PG -O sam -s -d 100 mdorder2.sam -
+- markdup --no-PG -O sam -l 10 mdwin.sam -
+- markdup --no-PG -O sam -s -d 100 mdoptb.sam -
+- markdup --no-PG -O sam -s -d 100 mdychain.sam -
+- markdup --no-PG -O sam -s -d 100 mdychainp.sam -
+- markdup --no-PG -O sam -s -d 100 mdhiseq.sam -
+- markdup --no-PG -O sam --duplicate-count -t mdties.sam -
+- calmd -r --no-PG --reference c_nofai.fa bqzq1st.sam
+- calmd -r --no-PG bqzq1st.sam c_nofai.fa
+- markdup --no-PG -O sam -s -t mdffend.sam -
+# ampliconclip and ampliconstats (phase 5c)
+- ampliconclip --no-PG -O sam -b ac.bed ac_reads.sam
+- ampliconclip --no-PG -O sam --hard-clip -b ac.bed ac_reads.sam
+- ampliconclip --no-PG -O sam --both-ends --strand --original --keep-tag -b ac.bed ac_reads.sam
+- ampliconclip --no-PG -O sam --clipped --fail --rejects-file rej.sam --primer-counts counts.tsv -f stats.txt -b ac.bed ac_reads.sam
+- ampliconclip --no-PG -O sam --filter-len 30 --fail-len 35 --unmap-len 40 --rejects-file rej -b ac.bed ac_reads.sam
+- ampliconclip --no-PG -O sam --no-excluded --tolerance 0 -b ac.bed ac_reads.sam
+- ampliconclip --no-PG -O sam --tolerance -3 -b ac.bed ac_reads.sam
+- ampliconclip --no-PG -O sam --tolerance 50 --strand -b ac_crlf.bed ac_reads.sam
+- ampliconclip --no-PG -O sam -b ac_misc.bed --primer-counts counts.tsv ac_reads.sam
+- ampliconclip --no-PG -O sam -b ac_3col.bed ac_reads.sam
+- ampliconclip --no-PG -O sam --strand -b ac_3col.bed ac_reads.sam
+- ampliconclip --no-PG -O sam --strand -b ac_badstrand.bed ac_reads.sam
+- ampliconclip --no-PG -O sam -b ac_badnum.bed ac_reads.sam
+long ampliconclip --no-PG -O sam -b ac_long.bed --primer-counts counts.tsv ac_reads.sam
+- ampliconclip --no-PG -O sam -b ac_empty.bed ac_reads.sam
+- ampliconclip --no-PG -O sam -b nosuch.bed ac_reads.sam
+- ampliconclip --no-PG -O sam ac_reads.sam
+- ampliconclip --no-PG -b ac.bed
+- ampliconclip
+- ampliconclip --no-PG -u -b ac.bed -o out.xyz ac_reads.sam
+- ampliconclip --no-PG -u -b ac.bed --rejects-file rej.bam --clipped ac_reads.sam
+- ampliconclip --no-PG -b ac.bed -o out.sam --rejects-file rej --clipped ac_reads.sam
+- ampliconclip --no-PG -O sam -b ac.bed -o out.bam ac_reads.bam
+- ampliconclip --no-PG -O sam -b ac_many.bed --primer-counts counts.tsv as_many.sam
+- <ac_reads.sam ampliconclip --no-PG -O sam -b ac.bed -
+- |ac_reads.bam ampliconclip --no-PG -O sam -b ac.bed -
+- |ac.bed ampliconclip --no-PG -O sam -b - ac_reads.sam
+ties ampliconclip --no-PG -O sam --primer-counts counts.tsv -b ac_ties.bed ac_ties_reads.sam
+ties ampliconclip --no-PG -O sam --both-ends --primer-counts counts.tsv -b ac_ties.bed ac_ties_reads.sam
+acnoseq ampliconclip --no-PG -O sam --hard-clip -b ac.bed ac_noseq.sam
+acnoseq ampliconclip --no-PG -O sam -b ac.bed ac_noseq.sam
+aclost ampliconclip --no-PG -O sam -b ac_lost.bed ac_lost.sam
+acbad ampliconclip --no-PG -O sam -b ac.bed -f adir ac_reads.sam
+acbad ampliconclip --no-PG -O sam -b ac.bed --primer-counts adir ac_reads.sam
+same ampliconclip --no-PG -b ac.bed -o ac_reads.sam ac_reads.sam
+same ampliconclip --no-PG -b ac.bed -o ac.bed ac_reads.sam
+same ampliconclip --no-PG -b ac.bed -f ac_reads.sam ac_reads.sam
+same ampliconclip --no-PG -b ac.bed --primer-counts ac.bed ac_reads.sam
+same ampliconclip --no-PG -b ac.bed -f stats.txt --primer-counts stats.txt ac_reads.sam
+same ampliconclip --no-PG -b ac.bed -o out.sam --rejects-file out.sam ac_reads.sam
+same ampliconclip --no-PG -b ac.bed --rejects-file - ac_reads.sam
+- ampliconstats ac.bed ac_reads.sam
+- ampliconstats -S ac.bed ac_reads.sam
+- ampliconstats -s -d 1,2,3 -c 0 ac.bed ac_reads.sam ac_reads.bam
+- ampliconstats -d 1,2,3,4,5,6 -d 7 -c 0 -b 5 -D 0 ac.bed ac_reads.sam
+- ampliconstats -D nan -c -1 -t 20 ac.bed ac_reads.sam
+- ampliconstats -F 0 -c 0 ac.bed ac_reads.sam
+- ampliconstats -f PAIRED -F UNMAP -m 0 ac.bed ac_reads.sam
+- ampliconstats -f bogus ac.bed ac_reads.sam
+- ampliconstats -F bogus ac.bed ac_reads.sam
+- ampliconstats -a 0 ac.bed ac_reads.sam
+- ampliconstats -a 1 ac.bed ac_reads.sam
+- ampliconstats -l 30 ac.bed ac_reads.sam
+- ampliconstats -o as.txt ac.bed ac_reads.sam
+- ampliconstats -o adir ac.bed ac_reads.sam
+- ampliconstats -h
+- ampliconstats
+- ampliconstats -x
+- ampliconstats -p ac.bed ac_reads.sam
+- ampliconstats ac_minus_first.bed ac_reads.sam
+- ampliconstats ac_plus_last.bed ac_reads.sam
+- ampliconstats ac_5left.bed ac_reads.sam
+- ampliconstats ac_5right.bed ac_reads.sam
+- ampliconstats ac_3col.bed ac_reads.sam
+- ampliconstats nosuch.bed ac_reads.sam
+- ampliconstats ac_empty.bed ac_reads.sam
+- ampliconstats ac.bed ac_reads.sam as_other.sam
+- ampliconstats ac.bed ac_reads.sam nosuch.sam
+asout ampliconstats -s ac.bed ac_reads.sam as_far.sam
+asout ampliconstats ac.bed as_far.sam
+- <ac_reads.sam ampliconstats ac.bed
+- |ac_reads.sam ampliconstats ac.bed
+- |ac_reads.bam ampliconstats ac.bed -
+asmany ampliconstats ac_many.bed as_many.sam
+aswrap ampliconstats -a 70000 -l 70000 -c 0 ac.bed ac_reads.sam
+aswrap ampliconstats -a -5 ac.bed ac_reads.sam
+aswrap ampliconstats -l -5 ac.bed ac_reads.sam
+asout ampliconstats -F 0 -c 0 ac.bed as_far.sam
+same ampliconstats -o ac.bed ac.bed ac_reads.sam
+same ampliconstats -o ac_reads.sam ac.bed ac_reads.sam
+- ampliconstats -c 0 ac.bed as_zero.sam
+- ampliconclip --no-PG -O sam --hard-clip -b ac.bed ac_hclip.sam
+- ampliconclip --no-PG -O sam -b ac.bed ac_hclip.sam
+# review of phase 5: item 1 (modifications without positions, ML read past its end)
+- fixmate --no-PG -M -O sam mmlast.sam -
+- fixmate --no-PG -M -O sam mmlast.bam -
+- fixmate --no-PG -M -O sam mmlast2.sam -
+mods fixmate --no-PG -M -O sam mmnopos.sam -
+mods fixmate --no-PG -M -O bam mmnopos.bam out.bam
+# item 2: a header reference that is not in the BED (16 buckets and more)
+- ampliconstats kh8.bed kh8a.sam
+- ampliconstats kh8.bed kh8b.sam
+- ampliconstats -o as.txt kh8.bed kh8a.sam kh8a.bam
+# item 3: the ENOENT of a deleted last tag; stats_reset's frequent keys
+- calmd --no-PG -b -r zA.sam cm.fa
+- calmd --no-PG -b -r zB.sam cm.fa
+- ampliconstats -c 1 -m 10 rs.bed rs1.sam rs2.sam
+# item 3: a chain whose root is alive and whose middle read was written (the walk's guard)
+mdstale markdup --no-PG -O sam -l 10 -d 100 mdstalew.sam -
+mdstale markdup --no-PG -O sam -l 10 -t mdstalew.sam -
+mdstale markdup --no-PG -O sam -l 10 -d 100 mdstalew2.sam -
+mdstale markdup --no-PG -O sam -l 10 -t mdstalew2.sam -
+# item 4: an output that is the input, stopped earlier by an unknown option (files compared)
+same ampliconclip -x -b ac.bed -f stats.txt -o ac_reads.sam ac_reads.sam
+# the MM trimming fix (D17): each shape as SAM and BAM
+- fixmate --no-PG -M -O sam mmok1.sam -
+- fixmate --no-PG -M -O bam mmok1.bam out.bam
+- fixmate --no-PG -M -O sam mmok2.sam -
+- fixmate --no-PG -M -O bam mmok2.bam out.bam
+- fixmate --no-PG -M -O sam mmnp1.sam -
+- fixmate --no-PG -M -O bam mmnp1.bam out.bam
+- fixmate --no-PG -M -O sam mmnp2.sam -
+- fixmate --no-PG -M -O bam mmnp2.bam out.bam
+- fixmate --no-PG -M -O sam mmnp3.sam -
+- fixmate --no-PG -M -O bam mmnp3.bam out.bam
+- fixmate --no-PG -M -O sam mmnp4.sam -
+- fixmate --no-PG -M -O bam mmnp4.bam out.bam
+- fixmate --no-PG -M -O sam mmst1.sam -
+- fixmate --no-PG -M -O bam mmst1.bam out.bam
+- fixmate --no-PG -M -O sam mmst2.sam -
+- fixmate --no-PG -M -O bam mmst2.bam out.bam
+- fixmate --no-PG -M -O sam mmsh1.sam -
+- fixmate --no-PG -M -O bam mmsh1.bam out.bam
+- fixmate --no-PG -M -O sam mmsh2.sam -
+- fixmate --no-PG -M -O bam mmsh2.bam out.bam
+# part B 1: a single read made optical by the chain check (statistics compared)
+- markdup --no-PG -O sam -d 100 -s mdretag.sam -
+- markdup --no-PG -O sam -d 100 -s -f stats.txt mdretag.sam -
+# part B 2: primers ending at the same position, a reverse read at that position plus
+# the tolerance (the model build compares in full; the default build maps the tie)
+ties ampliconclip --no-PG -O sam --primer-counts counts.tsv -b ac_eqend.bed ac_eqend.sam
+ties ampliconclip --no-PG -O sam --strand --primer-counts counts.tsv -b ac_eqend.bed ac_eqend.sam
+# the MM trimming fix: the first position after the 5' clip lies in the 3' clip
+- fixmate --no-PG -M -O sam mmsh3.sam -
+- fixmate --no-PG -M -O bam mmsh3.bam out.bam
+# the last fixmate -M round (D17): a reverse primary, N entries, MN with tags after it
+- fixmate --no-PG -M -O sam mmor.sam -
+- fixmate --no-PG -M -O bam mmor.bam out.bam
+- fixmate --no-PG -M -O sam mmn.sam -
+- fixmate --no-PG -M -O bam mmn.bam out.bam
+- fixmate --no-PG -M -O sam mmmn.sam -
+- fixmate --no-PG -M -O bam mmmn.bam out.bam
+- fixmate --no-PG -M -m -O sam mmor.sam -
+- fixmate --no-PG -M -@ 2 -O bam mmmn.bam out.bam
+# an MM left to C (ML one value short; no ';') with an MN in the middle: C's whole
+# trimming, its tag walk included
+- fixmate --no-PG -M -O sam mmmnbad1.sam -
+- fixmate --no-PG -M -O bam mmmnbad1.bam out.bam
+- fixmate --no-PG -M -O sam mmmnbad2.sam -
+- fixmate --no-PG -M -O bam mmmnbad2.bam out.bam
+# review round 3 of the MM trimming fix: the reprint rule, the ML type, htslib's limits,
+# a tag twice, U entries
+- fixmate --no-PG -M -O sam mmreprint.sam -
+- fixmate --no-PG -M -O bam mmreprint.bam out.bam
+- fixmate --no-PG -M -O sam mmmls.sam -
+- fixmate --no-PG -M -O bam mmmls.bam out.bam
+- fixmate --no-PG -M -O sam mmchebi.sam -
+- fixmate --no-PG -M -O bam mmchebi.bam out.bam
+- fixmate --no-PG -M -O sam mmcodes.sam -
+- fixmate --no-PG -M -O bam mmcodes.bam out.bam
+- fixmate --no-PG -M -O sam mmdup.sam -
+- fixmate --no-PG -M -O bam mmdup.bam out.bam
+- fixmate --no-PG -M -O sam mmu.sam -
+- fixmate --no-PG -M -O bam mmu.bam out.bam
+- fixmate --no-PG -M -O sam mmcodes2.sam -
+- fixmate --no-PG -M -O bam mmcodes2.bam out.bam

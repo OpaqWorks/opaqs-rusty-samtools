@@ -1,0 +1,160 @@
+# OpaqsRustySamtools
+
+**samtools 1.25, translated to pure Rust.** One program file for Windows or Linux, no `unsafe`
+code of its own, nothing to install.
+
+| | |
+|---|---|
+| Translated from | [samtools](https://github.com/samtools/samtools) **1.25** and the parts of [htslib](https://github.com/samtools/htslib) 1.25 it needs |
+| Version of this program | 1.0.3 (its own count, not a samtools version) |
+| Official samtools | [github.com/samtools/samtools](https://github.com/samtools/samtools) |
+
+    OpaqsRustySamtools view -b -o out.bam in.sam
+    OpaqsRustySamtools sort -@ 8 -o sorted.bam in.bam
+    OpaqsRustySamtools help
+
+**This is an independent project. The samtools and htslib authors have not made, reviewed or
+endorsed it.** Please report its faults here, not to them. It is not a medical device.
+
+## What to expect
+
+Commands, options, output and exit codes are those of samtools 1.25. With `--no-PG` a file is
+the same as from samtools, byte for byte, unless one of the points below applies.
+
+On Windows it has been compared with samtools 1.25 on random command lines and files, on real
+short and long reads, and on whole genomes:
+
+- 12 commands on a large human genome: 11 gave identical output. `stats` differs because the
+  Windows build of samtools counts with 32 bits in some places.
+- HG002, the public reference sample of Genome in a Bottle, written as CRAM and read back:
+  1,327,219,598 reads, none changed.
+  samtools 1.25 changes the sign of `TLEN` in 478,542 of them.
+
+The whole-genome runs were made with the build before 1.0.0; later versions were compared on
+smaller real data.
+
+On Linux (x86-64) all tests pass, and 29 commands on each of samtools' own test files gave the
+answers of samtools 1.25 built on the same machine: 8,780 the same, 20 different as described in
+the list of differences, 7 not compared because they took more than 10 seconds. The same
+comparison runs again with every change of the source. The program has not been run on macOS.
+
+## What differs on purpose
+
+- The `@PG` line names this program.
+- Where samtools 1.25 loses or changes data and still ends as a success, this program keeps the
+  data or stops with a message. Examples: `view -P` with regions that overlap, `cat` and `reheader`
+  on a BAM that was cut short, `view -U -` beside standard output, some CRAM files that cannot be
+  read back.
+- With `-@ N` every output file is that of the run without `-@`.
+- CRAM 1.0 and 4.x are not read. Web, FTP and cloud addresses are not opened.
+- Damaged input that makes samtools read outside its memory, or never end, is refused.
+- `phase` and `targetcut` decide some ties by chance, always in the same order. This program makes
+  the choices of samtools for Windows on every system; samtools on Linux makes others.
+- samtools on Linux often ends an error message with the reason of an earlier, unrelated error
+  (`No such file or directory`). This program leaves it out.
+
+The full list is in [docs/DIFFERENCES.md](docs/DIFFERENCES.md).
+
+## Speed on Windows
+
+Compared with samtools 1.25 for Windows on one PC (Core i9-9900K), less time is better:
+
+| Command | 1 thread, CPU time | 8 threads, elapsed time |
+|---|---|---|
+| `consensus` | -60 % | -62 % |
+| `mpileup -B` | -42 % | -41 % |
+| `stats` | -33 % | -44 % |
+| `markdup` | -16 % | -21 % |
+| `view -b` | -11 % | -8 % |
+| `flagstat` | -10 % | -46 % |
+| `sort` | -4 % | -15 % |
+| `index` | -3 % | -45 % |
+| `view` to SAM | -8 % | **+17 %** |
+| `view -C` (write CRAM) | -10 % | -8 % |
+
+Short runs on files of 26 to 116 MB, versions 1.0.0 and 1.0.1, CRAM writing
+1.0.3. A `sort -n` of a 7 GB BAM with two
+threads took 540 s, samtools 574 s.
+
+## Speed on Linux
+
+Compared with samtools 1.25 built on the same machine with its usual settings (`configure`, `make`,
+gcc `-O2`, libdeflate), less time is better:
+
+| Command | 1 thread, CPU time | `-@ 4`, elapsed time |
+|---|---|---|
+| `consensus` | -51 % | -57 % |
+| `stats` | -45 % | -55 % |
+| `mpileup -B` | -35 % | (no threads) |
+| `sort -n` | -22 % | -8 % |
+| `view -b` | -7 % | -6 % |
+| `flagstat` | -6 % | -24 % |
+| `index` | -5 % | -25 % |
+| `markdup` | -5 % | -7 % |
+| `sort` | -1 % | +3 % |
+| `fastq` | +4 % | -5 % |
+| `view` to SAM | -4 % | **+12 %** |
+| `view -C` (write CRAM) | -4 % | **+24 %** |
+| `view -c` of a CRAM | -32 % | **+102 %** |
+
+1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup` and `consensus` on
+half a megabase), median of 7 runs with each program in turn, files in memory, on GitHub's shared
+machines with 4 cores (AMD EPYC). `.github/speed.sh` repeats the measurement.
+
+## Installing
+
+All files are on the [release page](https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/latest).
+The program is called `OpaqsRustySamtools` and leaves an installed samtools as it is.
+
+**Windows:** unpack the ZIP and call `OpaqsRustySamtools.exe`.
+
+**Red Hat, Rocky, Alma, Fedora, Amazon Linux** (or `yum` in place of `dnf`):
+
+    sudo dnf install https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.3/opaqs-rusty-samtools-1.0.3-1.x86_64.rpm
+
+**Debian, Ubuntu:**
+
+    curl -fsSLO https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.3/opaqs-rusty-samtools_1.0.3-1_amd64.deb
+    sudo apt install ./opaqs-rusty-samtools_1.0.3-1_amd64.deb
+
+**Any Linux with glibc 2.28 or newer, without installing:**
+
+    curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.3/OpaqsRustySamtools-1.0.3-linux-x86_64.tar.gz | tar -xz
+
+The Linux files are for x86-64. The packages are not signed; the release page lists their checksums.
+
+## Building
+
+Rust 1.99 or newer:
+
+    cargo build --release -p opaqs-samtools
+
+`cargo test` also runs samtools' own test files, which are not in this repository: unpack the
+[samtools 1.25 release](https://github.com/samtools/samtools/releases/tag/1.25) as
+`third_party/samtools-1.25`, or name its folder in `OPAQS_SAMTOOLS_SRC`. The tests marked `ignored`
+compare with the samtools program itself, in the folder named by `OPAQS_SAMTOOLS`.
+
+## Questions and bug reports
+
+Please open an issue on this page. For a wrong result, these help: the full command line, the output
+of `OpaqsRustySamtools version`, and what samtools 1.25 gives for the same command. Issues are
+public: do not attach reads or variants of a real person. A few made-up lines of SAM that show the
+problem are best.
+
+## How it was made
+
+The port was carried out by Claude, the AI model of Anthropic, under the direction of Opaq, and
+checked against samtools 1.25 as described above.
+
+## Licence
+
+samtools and htslib are the work of Genome Research Ltd and many contributors, published under the
+MIT/Expat and Modified BSD licences. This program is a translation of their work, and their
+copyright stays with them. Parts of htscodecs, libdeflate, zlib, bzip2 and liblzma are ported too.
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt) names everyone and holds their licences.
+
+The translation itself is under the MIT licence as well ([LICENSE](LICENSE)). Thank you to the
+samtools authors, whose work made this possible.
+
+If you use it in research, cite the work it is based on: Danecek et al., *Twelve years of SAMtools
+and BCFtools*, GigaScience 2021.
