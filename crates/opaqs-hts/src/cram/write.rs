@@ -50,6 +50,8 @@ pub struct CramWriter<'a> {
     /// Encoded containers whose blocks the worker threads compress, in the order of the
     /// file, and whether the metrics are reset before each.
     behind: VecDeque<(Container, bool)>,
+    /// Some of their blocks wait for a trial of the methods to end ([`EncFd::hand_out`]).
+    waits: bool,
     /// Writing one of them failed: there is nothing more to write.
     failed: bool,
     /// What [`CramWriter::settle`] had to say, for the close.
@@ -191,6 +193,7 @@ impl<'a> CramWriter<'a> {
             idxfp: None,
             away: VecDeque::new(),
             behind: VecDeque::new(),
+            waits: false,
             failed: false,
             unsaid: Vec::new(),
         }
@@ -927,9 +930,15 @@ impl<'a> CramWriter<'a> {
             self.fd.finish_container(&mut c, log)?;
             return self.flush_container2(&c, log).map_err(|_| ());
         }
-        self.fd.hand_out(&mut c);
         self.behind.push_back((c, reset));
+        self.hand_out();
         self.collect(false, log).map_err(|_| ())
+    }
+
+    /// Hands the workers what they can do of the containers in `behind`.
+    fn hand_out(&mut self) {
+        let all = self.behind.iter_mut().map(|(c, reset)| (c, *reset));
+        self.waits = !self.fd.hand_out(all);
     }
 
     fn reset_metrics(&mut self, reset: bool) {
@@ -955,9 +964,9 @@ impl<'a> CramWriter<'a> {
         {
             let r = match t.wait() {
                 Ok(done) => match self.fd.receive(done) {
-                    Ok(mut c) => {
-                        self.fd.hand_out(&mut c);
+                    Ok(c) => {
                         self.behind.push_back((c, reset));
+                        self.hand_out();
                         self.finish(false, log)
                     }
                     Err(b) => {
@@ -986,10 +995,11 @@ impl<'a> CramWriter<'a> {
     }
 
     /// Finishes and writes the containers in `behind`: all of them, or as many as are too
-    /// many to have under way.
+    /// many to have under way; and those that are done while others wait for what they show.
     fn finish(&mut self, all: bool, log: &mut Log<'_>) -> Result<(), Option<Errno>> {
         let most = self.fd.pool.as_ref().map_or(0, |p| p.threads().clamp(2, 8));
-        while (all || self.behind.len() > most)
+        while let Some((first, _)) = self.behind.front()
+            && (all || self.behind.len() > most || (self.waits && EncFd::is_ready(first)))
             && let Some((mut c, reset)) = self.behind.pop_front()
         {
             self.reset_metrics(reset);
@@ -1002,6 +1012,9 @@ impl<'a> CramWriter<'a> {
                 self.away.clear();
                 self.failed = true;
                 return r;
+            }
+            if self.waits {
+                self.hand_out();
             }
         }
         Ok(())

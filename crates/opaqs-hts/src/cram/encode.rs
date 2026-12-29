@@ -14,7 +14,7 @@ use super::enc::{
     M_ARITH_PR129, M_ARITH_PR192, M_ARITH_PR193, M_BZIP2, M_FQZ, M_FQZ_B, M_FQZ_C, M_FQZ_D, M_GZIP,
     M_GZIP_1, M_GZIP_RLE, M_LZMA, M_RANS_PR0, M_RANS_PR1, M_RANS_PR9, M_RANS_PR64, M_RANS_PR128,
     M_RANS_PR129, M_RANS_PR192, M_RANS_PR193, M_RANS0, M_RANS1, M_TOK3, M_TOKA, Metrics, Opt,
-    Stats, block_size, compress_block, itf8_put, ltf8_put,
+    Outlook, Stats, block_size, compress_block, itf8_put, ltf8_put,
 };
 use super::io::{COMPRESSION_HEADER, CORE, EXTERNAL, MAPPED_SLICE};
 use super::quick::{FastMap, Names};
@@ -2282,17 +2282,42 @@ impl EncFd {
         None
     }
 
-    /// Hands the blocks of an encoded container to the worker threads, if there are any.
-    /// Which methods they are compressed with is a guess here, by what the containers
-    /// finished so far have shown; [`EncFd::finish_container`] does not depend on it.
-    pub fn hand_out(&self, c: &mut Container) {
-        for s in &mut c.slices {
-            if let Some(raw) = &mut s.raw {
-                self.hand_out_slice(raw);
+    /// Hands the blocks of encoded containers to the worker threads, if there are any. The
+    /// containers are all that are not finished yet, in the order of the file, with whether
+    /// the metrics are reset before one. Which methods the blocks are compressed with is a
+    /// guess here, by what the containers finished so far have shown;
+    /// [`EncFd::finish_container`] does not depend on it. False when there are blocks that
+    /// have to wait for the end of a trial: the containers are to come again when one more
+    /// is finished.
+    pub fn hand_out<'c>(&self, all: impl Iterator<Item = (&'c mut Container, bool)>) -> bool {
+        let mut o = self.outlook();
+        let mut known = true;
+        for (c, reset) in all {
+            if reset {
+                o.0.iter_mut().for_each(Outlook::reset);
             }
-            // in the blocks by now
-            (s.crecs, s.features) = (Vec::new(), Vec::new());
+            for s in &mut c.slices {
+                if let Some(raw) = &mut s.raw {
+                    known &= self.hand_out_slice(raw, &mut o);
+                }
+                // in the blocks by now
+                (s.crecs, s.features) = (Vec::new(), Vec::new());
+            }
         }
+        known
+    }
+
+    /// The metrics of the series and those of the tags as they are now.
+    fn outlook(&self) -> (Vec<Outlook>, Vec<Outlook>) {
+        let of = |m: &[Metrics]| m.iter().map(Outlook::of).collect();
+        (of(&self.m), of(&self.tag_metrics))
+    }
+
+    /// Has the first container all it takes to be finished, but for the main thread?
+    pub fn is_ready(c: &Container) -> bool {
+        let raw = c.slices.iter().filter_map(|s| s.raw.as_ref());
+        raw.flat_map(|r| r.blocks.iter().flatten())
+            .all(EBlock::is_ready)
     }
 
     /// The end of `cram_encode_container`: the blocks are compressed, each by the method its
@@ -3281,24 +3306,25 @@ impl RecFd {
 impl EncFd {
     /// The calls of [`EncFd::compress_slice`], all at once, by the worker threads: no two of
     /// them share a block or its metrics, but for a block of `first` that stays as it is and
-    /// is tried again further down (that one is done there).
-    fn hand_out_slice(&self, raw: &mut RawBlocks) {
+    /// is tried again further down (that one is done there). False when some have to wait.
+    fn hand_out_slice(&self, raw: &mut RawBlocks, o: &mut (Vec<Outlook>, Vec<Outlook>)) -> bool {
         let Some(pool) = &self.pool else {
-            return;
+            return true;
         };
         let (level, ctx, how, blocks) = (self.level, self.ctx(), &raw.how, &mut raw.blocks);
-        let hand = |b: &mut Option<EBlock>, x: Option<&Metrics>, meth: u32, lvl: i32| {
+        let mut known = true;
+        let mut hand = |b: &mut Option<EBlock>, x: Option<&mut Outlook>, meth: u32, lvl: i32| {
             if let Some(b) = b {
-                b.hand_out(pool, &ctx, &how.fqz, x, meth as i32, lvl);
+                known &= b.hand_out(pool, &ctx, &how.fqz, x, meth as i32, lvl);
             }
         };
         for &(id, meth, lvl) in &how.first {
-            hand(&mut blocks[id], Some(&self.m[id]), meth, lvl);
+            hand(&mut blocks[id], Some(&mut o.0[id]), meth, lvl);
         }
         for (b, m) in (blocks[DS_END..raw.num_blocks].iter_mut()).zip(&raw.aux_m) {
-            hand(b, m.map(|k| &self.tag_metrics[k]), how.method, level);
+            hand(b, m.map(|k| &mut o.1[k]), how.method, level);
         }
-        let series = blocks.iter_mut().zip(&self.m).enumerate();
+        let series = blocks.iter_mut().zip(&mut o.0).enumerate();
         for (i, (b, x)) in series.take(raw.num_blocks.min(DS_END)).skip(1) {
             if !how.first.iter().any(|f| f.0 == i) {
                 hand(b, Some(x), how.method_f, level);
@@ -3307,12 +3333,15 @@ impl EncFd {
         if how.core_too {
             hand(&mut blocks[DS_CORE], None, 1 << M_GZIP, 1);
         }
+        known
     }
 
     /// `cram_compress_slice`; the blocks to be written.
     fn compress_slice(&mut self, mut raw: RawBlocks, log: &mut Log<'_>) -> Result<Vec<EBlock>, ()> {
         // again, now that the metrics are what they will be
-        self.hand_out_slice(&mut raw);
+        if self.pool.is_some() {
+            self.hand_out_slice(&mut raw, &mut self.outlook());
+        }
         let (level, ctx) = (self.level, self.ctx());
         let RawBlocks {
             mut blocks,

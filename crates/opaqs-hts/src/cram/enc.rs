@@ -252,10 +252,7 @@ fn ways(ctx: Ctx, usz: i32, metrics: Option<&Metrics>, method: i32, level: i32) 
     let Some(x) = metrics else {
         return vec![(M_GZIP, level, Z_FILTERED)];
     };
-    let far = x.input_avg_sz != 0
-        && (usz / 4 - 750 > x.input_avg_sz || usz < x.input_avg_sz / 4 - 750)
-        && abs_i32(usz.wrapping_sub(x.input_avg_sz)) / 10 > x.input_avg_delta;
-    if x.trial <= 0 && !far && x.next_trial > 1 {
+    if x.trial <= 0 && !x.is_far(usz) && x.next_trial > 1 {
         return vec![(x.method, level_of(x.method), x.strat)];
     }
     let mut set = method as u32;
@@ -273,28 +270,40 @@ fn ways(ctx: Ctx, usz: i32, metrics: Option<&Metrics>, method: i32, level: i32) 
 
 impl EBlock {
     /// Has the workers of `pool` do what [`compress_block`], called with the same arguments,
-    /// is going to need.
+    /// is going to need. False when that is not known yet; else `metrics` is then as the next
+    /// block will find it.
     pub fn hand_out(
         &mut self,
         pool: &Pool,
         ctx: &Ctx,
         fqz: &Arc<FqzInput>,
-        metrics: Option<&Metrics>,
+        metrics: Option<&mut Outlook>,
         method: i32,
         level: i32,
-    ) {
+    ) -> bool {
         if self.method != M_RAW {
-            return;
+            return true;
         }
-        let mut ways = ways(*ctx, self.uncomp_size, metrics, method, level);
+        let known = metrics.as_ref().is_none_or(|o| o.known);
+        let now = metrics.as_ref().map(|o| &o.x);
+        let mut ways = ways(*ctx, self.uncomp_size, now, method, level);
+        if ways.is_empty() {
+            return true;
+        }
+        if let Some(o) = metrics {
+            o.pass(self.uncomp_size);
+        }
+        if !known {
+            return false;
+        }
         // a block may come twice, the metrics being further on
         ways.retain(|w| self.tried.0.iter().all(|t| t.0 != *w));
         if ways.is_empty() {
-            return;
+            return true;
         }
         self.share();
         let Some(data) = &self.shared else {
-            return;
+            return true;
         };
         for w in ways {
             let (data, fqz) = (Arc::clone(data), Arc::clone(fqz));
@@ -306,6 +315,12 @@ impl EBlock {
             });
             self.tried.0.push((w, job));
         }
+        true
+    }
+
+    /// Are the workers done with it?
+    pub fn is_ready(&self) -> bool {
+        self.tried.0.iter().all(|t| t.1.is_ready())
     }
 
     /// Makes the copy of the data that [`EBlock::hand_out`] gives to the workers, once the
@@ -711,6 +726,70 @@ impl Metrics {
         self.unpackable = false;
         self.sz = [0; MAX_METHOD];
     }
+
+    /// Is a block of this size so unlike those before it that the methods are tried anew?
+    fn is_far(&self, usz: i32) -> bool {
+        let avg = self.input_avg_sz;
+        avg != 0
+            && (usz / 4 - 750 > avg || usz < avg / 4 - 750)
+            && abs_i32(usz.wrapping_sub(avg)) / 10 > self.input_avg_delta
+    }
+
+    /// Takes the size of a block into the averages.
+    fn note_size(&mut self, usz: i32) {
+        self.input_avg_delta = c_dtoi(
+            0.9 * f64::from(
+                self.input_avg_delta
+                    .wrapping_add(abs_i32(usz.wrapping_sub(self.input_avg_sz))),
+            ),
+        );
+        self.input_avg_sz = c_dtoi(f64::from(self.input_avg_sz) + f64::from(usz) * 0.2);
+        self.input_avg_sz = c_dtoi(f64::from(self.input_avg_sz) * 0.8);
+    }
+}
+
+/// What the metrics will be when it is a block's turn, the blocks before it being under way.
+/// What a trial will find nobody can say: a block behind the end of one waits for it, for
+/// done by every method its work would be thrown away but for one.
+#[derive(Debug, Clone)]
+pub struct Outlook {
+    x: Metrics,
+    known: bool,
+}
+
+impl Outlook {
+    pub fn of(x: &Metrics) -> Self {
+        Self {
+            x: x.clone(),
+            known: true,
+        }
+    }
+
+    /// [`Metrics::reset`] comes before the next block: it is one of a trial.
+    pub fn reset(&mut self) {
+        self.x.reset();
+        self.known = true;
+    }
+
+    /// A block of this size is compressed ([`compress_block`]).
+    fn pass(&mut self, usz: i32) {
+        let x = &mut self.x;
+        if x.is_far(usz) {
+            x.next_trial = 0;
+        }
+        if x.trial <= 0 {
+            x.next_trial -= 1;
+        }
+        if x.trial > 0 || x.next_trial <= 0 {
+            if x.next_trial <= 0 {
+                x.next_trial = TRIAL_SPAN;
+                x.trial = NTRIALS;
+            }
+            x.trial -= 1;
+            self.known &= x.trial > 0;
+        }
+        x.note_size(usz);
+    }
 }
 
 /// The writer settings block compression reads.
@@ -924,10 +1003,7 @@ fn compress_block3(
     }
     let usz = b.uncomp_size;
     if let Some(metrics) = metrics {
-        if metrics.input_avg_sz != 0
-            && (usz / 4 - 750 > metrics.input_avg_sz || usz < metrics.input_avg_sz / 4 - 750)
-            && abs_i32(usz.wrapping_sub(metrics.input_avg_sz)) / 10 > metrics.input_avg_delta
-        {
+        if metrics.is_far(usz) {
             metrics.next_trial = 0;
         }
         let trial_now = metrics.trial > 0 || {
@@ -940,15 +1016,7 @@ fn compress_block3(
             let mut sz = [0usize; MAX_METHOD];
             let mut method_best = M_RAW;
             let mut c_best: Option<Vec<u8>> = None;
-            metrics.input_avg_delta = c_dtoi(
-                0.9 * f64::from(
-                    metrics
-                        .input_avg_delta
-                        .wrapping_add(abs_i32(usz.wrapping_sub(metrics.input_avg_sz))),
-                ),
-            );
-            metrics.input_avg_sz = c_dtoi(f64::from(metrics.input_avg_sz) + f64::from(usz) * 0.2);
-            metrics.input_avg_sz = c_dtoi(f64::from(metrics.input_avg_sz) * 0.8);
+            metrics.note_size(usz);
             if metrics.revised_method != 0 {
                 method = metrics.revised_method;
             } else {
@@ -1085,15 +1153,7 @@ fn compress_block3(
                 metrics.revised_method = method;
             }
         } else {
-            metrics.input_avg_delta = c_dtoi(
-                0.9 * f64::from(
-                    metrics
-                        .input_avg_delta
-                        .wrapping_add(abs_i32(usz.wrapping_sub(metrics.input_avg_sz))),
-                ),
-            );
-            metrics.input_avg_sz = c_dtoi(f64::from(metrics.input_avg_sz) + f64::from(usz) * 0.2);
-            metrics.input_avg_sz = c_dtoi(f64::from(metrics.input_avg_sz) * 0.8);
+            metrics.note_size(usz);
             let strat = metrics.strat;
             let m = metrics.method;
             let lvl = if m == M_GZIP_1 { 1 } else { level };
@@ -1234,5 +1294,80 @@ mod tests {
         assert_eq!(c_dtoi(-2.9), -2);
         assert_eq!(c_dtoi(3e9), i32::MIN);
         assert_eq!(c_dtoi(f64::NAN), i32::MIN);
+    }
+
+    /// What the [`Outlook`] says is known comes true, however many blocks are under way: the
+    /// ways it foretells are those [`compress_block`] goes when it is the block's turn.
+    #[test]
+    fn what_is_known_of_the_metrics_comes_true() {
+        const AHEAD: usize = 9;
+        let mut x = 0x2028_1229u64;
+        let mut rnd = move |n: u64| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 8) % n
+        };
+        let ctx = Ctx {
+            level: 5,
+            major: 3,
+            use_bz2: false,
+            use_lzma: false,
+        };
+        let set = 1 << M_GZIP | 1 << M_GZIP_1 | 1 << M_RANS0;
+        let (mut trials, mut steady, mut unknown) = (0, 0, 0);
+        for _ in 0..6 {
+            // sizes, and whether the metrics are reset before the block
+            let blocks: Vec<(usize, bool)> = (0..260)
+                .map(|_| match rnd(60) {
+                    0 => (0, false),
+                    1 => (40_000, false),
+                    2 => (900, true),
+                    _ => (600 + rnd(500) as usize, false),
+                })
+                .collect();
+            let mut m = Metrics::default();
+            let mut told: Vec<Vec<Vec<Way>>> = vec![Vec::new(); blocks.len()];
+            for (i, &(len, reset)) in blocks.iter().enumerate() {
+                let mut o = Outlook::of(&m);
+                for (k, &(len, reset)) in blocks.iter().enumerate().skip(i).take(AHEAD) {
+                    if reset {
+                        o.reset();
+                    }
+                    if len == 0 {
+                        continue;
+                    }
+                    if o.known {
+                        told[k].push(ways(ctx, len as i32, Some(&o.x), set, 5));
+                    } else {
+                        unknown += 1;
+                    }
+                    o.pass(len as i32);
+                }
+                if reset {
+                    m.reset();
+                }
+                let real = ways(ctx, len as i32, Some(&m), set, 5);
+                for t in &told[i] {
+                    assert_eq!(*t, real, "block {i}");
+                }
+                if real.len() > 1 {
+                    trials += told[i].len();
+                } else {
+                    steady += told[i].len();
+                }
+                let mut b = EBlock::new(4, 1);
+                b.data = (0..len).map(|_| rnd(1 + i as u64 % 90) as u8).collect();
+                b.uplen();
+                let mut said = Vec::new();
+                let mut log = Log::new(&mut said);
+                compress_block(&ctx, None, &mut b, Some(&mut m), set, 5, &mut log).expect("done");
+                assert_eq!(said, b"");
+            }
+        }
+        assert!(
+            trials > 100 && steady > 1000 && unknown > 100,
+            "{trials} {steady} {unknown}"
+        );
     }
 }
