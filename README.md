@@ -6,7 +6,7 @@ code of its own, nothing to install.
 | | |
 |---|---|
 | Translated from | [samtools](https://github.com/samtools/samtools) **1.25** and the parts of [htslib](https://github.com/samtools/htslib) 1.25 it needs |
-| Version of this program | **1.25-R6**: samtools 1.25, release 6 of this port in Rust (not a version of samtools itself) |
+| Version of this program | **1.25-R7**: samtools 1.25, release 7 of this port in Rust (not a version of samtools itself) |
 | Official samtools | [github.com/samtools/samtools](https://github.com/samtools/samtools) |
 
     OpaqsRustySamtools view -b -o out.bam in.sam
@@ -33,8 +33,8 @@ short and long reads, and on whole genomes:
 The whole-genome runs were made with the build before 1.0.0; later versions were compared on
 smaller real data.
 
-On Linux (x86-64) all 627 tests pass, and 29 commands on each of samtools' own test files gave the
-answers of samtools 1.25 built on the same machine (version 1.25-R6): 8,778 the same, 20 different as
+On Linux (x86-64) all 629 tests pass, and 29 commands on each of samtools' own test files gave the
+answers of samtools 1.25 built on the same machine (version 1.25-R7): 8,778 the same, 20 different as
 described in the list of differences, 9 not compared: 3 took more than 10 seconds, 6 need more
 memory than that machine has, in samtools too. The same comparison runs again with every change of
 the source. The program has not been run on macOS.
@@ -70,13 +70,14 @@ Compared with samtools 1.25 for Windows on one PC (Core i9-9900K), less time is 
 | `flagstat` | -10 % | -46 % |
 | `sort` | -4 % | -15 % |
 | `index` | -3 % | -45 % |
+| `fastq` | -20 % | -30 % |
 | `view -b` of a CRAM | -13 % | -23 % |
 | `view -c` of a CRAM | -12 % | -13 % |
 | `view -C` (write CRAM) | -9 % | -17 % |
 | `view` to a SAM file | -3 % | -10 % |
 
-Short runs on files of 26 to 116 MB; the last row is version 1.25-R6, the three before it R5
-(then called 1.0.5), the others 1.0.0 and 1.0.1. A `sort -n` of a 7 GB BAM with two threads took 540 s, samtools 574 s.
+Short runs on files of 26 to 116 MB; `fastq` is version 1.25-R7, `view` to SAM R6, the
+three rows before it R5, the others R1 and R2. A `sort -n` of a 7 GB BAM with two threads took 540 s, samtools 574 s.
 
 ## Speed on Linux
 
@@ -111,22 +112,24 @@ at -9 % (release 5). `.github/speed.sh` repeats the measurement.
 ## Installing
 
 All files are on the [release page](https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/latest).
-The program is called `OpaqsRustySamtools` and leaves an installed samtools as it is.
+The program is called `OpaqsRustySamtools`, or `opsam` for short, and leaves an installed samtools
+as it is.
 
-**Windows:** unpack the ZIP and call `OpaqsRustySamtools.exe`.
+**Windows:** unpack the ZIP and call `OpaqsRustySamtools.exe`. For the short name copy or rename it to
+`opsam.exe`.
 
 **Red Hat, Rocky, Alma, Fedora, Amazon Linux** (or `yum` in place of `dnf`):
 
-    sudo dnf install https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R6/opaqs-rusty-samtools-1.25-R6.x86_64.rpm
+    sudo dnf install https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R7/opaqs-rusty-samtools-1.25-R7.x86_64.rpm
 
 **Debian, Ubuntu:**
 
-    curl -fsSLO https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R6/opaqs-rusty-samtools_1.25-R6_amd64.deb
-    sudo apt install ./opaqs-rusty-samtools_1.25-R6_amd64.deb
+    curl -fsSLO https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R7/opaqs-rusty-samtools_1.25-R7_amd64.deb
+    sudo apt install ./opaqs-rusty-samtools_1.25-R7_amd64.deb
 
 **Any Linux with glibc 2.28 or newer, without installing:**
 
-    curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R6/OpaqsRustySamtools-1.25-R6-linux-x86_64.tar.gz | tar -xz
+    curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R7/OpaqsRustySamtools-1.25-R7-linux-x86_64.tar.gz | tar -xz
 
 The Linux files are for x86-64. The packages are not signed; the release page lists their checksums.
 
