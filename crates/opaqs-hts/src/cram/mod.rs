@@ -40,6 +40,7 @@ pub mod index;
 pub mod io;
 pub mod m5;
 mod quick;
+mod ready;
 pub mod refs;
 pub mod reheader;
 mod tobam;
@@ -48,10 +49,11 @@ pub mod write;
 use crate::header::SamHdr;
 use crate::hfile::HFile;
 use crate::log::{Errno, Log};
-use crate::record::{Bam1, SetAln, bam_set1};
+use crate::record::Bam1;
 use decode::{CompHdr, DecodeCtx, Slice};
 use early::Live;
 use quick::Few;
+use ready::Names;
 use refs::RefStore;
 use std::sync::Arc;
 
@@ -135,6 +137,9 @@ pub struct CramReader<'a> {
     pool: bool,
     /// The worker threads' side of the reading.
     ahead: Option<Box<ahead::Ahead>>,
+    /// Reads are asked for ([`CramReader::read1`]), so the workers make them.
+    wants_reads: bool,
+    names: Option<Arc<Names>>,
     /// The `SO` of the first @HD line: is it `coordinate`, and the unknown values that
     /// `sam_hrecs_sort_order` logs each time it is asked.
     so_coord: bool,
@@ -214,6 +219,8 @@ impl<'a> CramReader<'a> {
             defer_eof_warning: false,
             pool: false,
             ahead: None,
+            wants_reads: false,
+            names: None,
             so_coord,
             so_unknown,
             containers: Few::new(),
@@ -917,7 +924,9 @@ impl<'a> CramReader<'a> {
         let mut c_curr = Some(c0);
         let done = {
             let c = self.containers.get_mut(&c0).expect("current container");
-            c.slice = None;
+            if let (Some(s), Some(a)) = (c.slice.take(), &self.ahead) {
+                a.done_with(s);
+            }
             c.curr_slice == c.max_slice
         };
         if done {
@@ -1009,7 +1018,11 @@ impl<'a> CramReader<'a> {
             let all = matches!(self.required_fields, 0 | i32::MAX);
             let at = self.hf.tell();
             let mut early = None;
+            let mut names = None;
             if self.ahead.is_some() {
+                if self.wants_reads {
+                    names = Some(Names::now(&mut self.names, &self.prefix, &self.header));
+                }
                 let range = self.range;
                 let reader = early::Planner {
                     ctx: self.decode_ctx(),
@@ -1020,6 +1033,7 @@ impl<'a> CramReader<'a> {
                     inside: &|id, start, span| {
                         Self::range_test_of(range, id, start, span).is_none()
                     },
+                    names: names.clone(),
                 };
                 if let Some(a) = &mut self.ahead {
                     a.top_up(&mut self.hf, (self.major, self.minor), all, &reader);
@@ -1067,7 +1081,7 @@ impl<'a> CramReader<'a> {
                 let ctx = self.decode_ctx();
                 let (hdr, store) = (&mut self.header, &mut self.store);
                 let mut live = Live { hdr, store };
-                if e.holds(&ctx, &live) {
+                if e.holds(&ctx, &live, names.as_ref()) {
                     done = Some(e.adopt(&mut s, &mut live, log));
                 } else if let Some(whole) = e.blocks_again() {
                     (s.hdr, s.sb) = (whole.hdr, whole.sb);
@@ -1087,7 +1101,7 @@ impl<'a> CramReader<'a> {
                 return false;
             }
             if let Some(a) = &mut self.ahead {
-                a.learn(&s.sb.blocks);
+                a.learn(&s);
             }
             c_curr = Some(cn);
             s_curr = Some((cn, s, slice_num));
@@ -1215,6 +1229,7 @@ impl<'a> CramReader<'a> {
             );
             return -2;
         }
+        self.wants_reads = true;
         self.store.refs.borrow_mut().base_errno = self.errno;
         let ret = match self.get_seq(log) {
             Some((c, rec)) => self.cram_to_bam(c, rec, b, log),
@@ -1249,117 +1264,17 @@ impl<'a> CramReader<'a> {
 
     /// `cram_to_bam`: the record's `l_data`, or < 0.
     fn cram_to_bam(&mut self, cn: u64, rec: usize, bam: &mut Bam1, log: &mut Log<'_>) -> i32 {
-        let rf = self.required_fields;
+        let Some(s) = self.containers.get(&cn).and_then(|c| c.slice.as_ref()) else {
+            return -1;
+        };
+        if let Some(b) = &s.built {
+            return b.give(rec, bam);
+        }
         let hrecs = self.header.hrecs.as_ref();
         let nrg = hrecs.map_or(0, crate::header::Hrecs::nrg) as i32;
-        let prefix = &self.prefix;
-        let Some(s) = self.containers.get_mut(&cn).and_then(|c| c.slice.as_mut()) else {
-            return -1;
-        };
-        let cr = &s.crecs[rec];
-        let mut made: Vec<u8>;
-        let name: &[u8];
-        if rf & decode::SAM_QNAME != 0 {
-            if cr.name_len != 0 {
-                name = &s.source(cr.name_src, &s.names)[cr.name..cr.name + cr.name_len as usize];
-            } else {
-                let ml = cr.mate_line;
-                let mate = usize::try_from(ml)
-                    .ok()
-                    .filter(|&m| m < s.max_rec)
-                    .map(|m| &s.crecs[m]);
-                if let Some(m) = mate.filter(|m| m.name_len > 0) {
-                    if m.name_len > 254 {
-                        log.error("cram_to_bam", "Mate name too long");
-                        return -1;
-                    }
-                    name = &s.source(m.name_src, &s.names)[m.name..m.name + m.name_len as usize];
-                } else {
-                    let n = prefix.len().min(254 - 21);
-                    made = prefix[..n].to_vec();
-                    made.push(b':');
-                    let k = if ml >= 0 && (ml as usize) < rec {
-                        i64::from(ml)
-                    } else {
-                        rec as i64
-                    };
-                    let v = s.hdr.record_counter.wrapping_add(k).wrapping_add(1) as u64;
-                    made.extend_from_slice(v.to_string().as_bytes());
-                    name = &made;
-                }
-            }
-        } else {
-            name = b"?";
-        }
-        if cr.rg < -1 || cr.rg >= nrg {
-            return -1;
-        }
-        let rg_name: Option<&[u8]> = if cr.rg == -1 {
-            None
-        } else {
-            hrecs.and_then(|h| h.rg_name(cr.rg as usize))
-        };
-        let mut len = cr.len.max(0) as usize;
-        let no_bases = rf & (decode::SAM_SEQ | decode::SAM_QUAL) == 0;
-        let seq: &[u8] = if no_bases {
-            len = 0;
-            b""
-        } else {
-            match s.seqs.get(cr.seq..cr.seq + len) {
-                Some(x) => x,
-                None => return refuse_buffer(log),
-            }
-        };
-        let qual: Option<&[u8]> = if rf & decode::SAM_QUAL != 0 {
-            match s.source(cr.qual_src, &s.quals).get(cr.qual..cr.qual + len) {
-                Some(x) => Some(x),
-                None => return refuse_buffer(log),
-            }
-        } else {
-            None
-        };
-        let Some(cigar) = s.cigar.get(cr.cigar..cr.cigar + cr.ncigar as usize) else {
-            return refuse_buffer(log);
-        };
-        let aln = SetAln {
-            flag: cr.flags as u16,
-            tid: cr.ref_id,
-            pos: cr.apos - 1,
-            mapq: cr.mqual as u8,
-            cigar,
-            mtid: cr.mate_ref_id,
-            mpos: cr.mate_pos - 1,
-            isize: cr.tlen,
-        };
-        let aux_size = cr.aux_size.max(0) as usize;
-        let aux = if aux_size == 0 {
-            Some(&b""[..])
-        } else {
-            s.aux.get(cr.aux..cr.aux + aux_size)
-        };
-        if aux.is_none_or(|a| !tobam::set_record(bam, name, &aln, seq, qual, a, rg_name)) {
-            let rg_len = rg_name.map_or(0, |n| n.len() + 4);
-            if bam_set1(bam, name, &aln, seq, qual, aux_size + rg_len, log).is_err() {
-                return -1;
-            }
-            let Some(aux) = aux else {
-                return refuse_buffer(log);
-            };
-            bam.data.extend_from_slice(aux);
-            if let Some(n) = rg_name {
-                bam.data.extend_from_slice(b"RGZ");
-                bam.data.extend_from_slice(n);
-                bam.data.push(0);
-            }
-        }
-        let has_cg = cr.has_cg != 0;
-        if no_bases {
-            s.crecs[rec].len = 0;
-        }
-        if has_cg && bam.tag2cigar(true, true, log) < 0 {
-            return -1;
-        }
-        i32::try_from(bam.data.len()).unwrap_or(i32::MAX)
+        let group = |i: usize| hrecs.and_then(|h| h.rg_name(i));
+        let rf = self.required_fields;
+        ready::to_bam(s, rec, rf, &self.prefix, (nrg, group), 0, bam, log)
     }
 }
 
@@ -1374,16 +1289,6 @@ fn goes_back(len: i64, log: &mut Log<'_>) -> bool {
         );
     }
     len < 0
-}
-
-/// D4: a record pointing outside the data its slice decoded.
-fn refuse_buffer(log: &mut Log<'_>) -> i32 {
-    log.error(
-        "cram_to_bam",
-        "CRAM record points outside its slice's data (htslib 1.25 reads outside its buffer \
-         here); refused",
-    );
-    -1
 }
 
 /// `sam_hrecs_sort_order` on the first @HD line: (is it `coordinate`, the values it logs as

@@ -2,9 +2,14 @@ name: speed
 
 on:
   workflow_dispatch:
+    inputs:
+      run:
+        description: the run of tests.yml whose program is measured
+        required: true
 
 permissions:
   contents: read
+  actions: read
 
 env:
   SAMTOOLS_SHA256: 8bbd2b3cb447953149a74ab0b00e3ec4e88a789a27b8373a31fa6b5b2dee02b1
@@ -32,6 +37,13 @@ jobs:
         run: |
           curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.4/OpaqsRustySamtools-1.0.4-linux-x86_64.tar.gz | tar -xz
           cd OpaqsRustySamtools-1.0.4 && sha256sum -c SHA256SUMS.txt
+      - name: The program of this branch, as tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          gh run download "$RUN" -n OpaqsRustySamtools-linux-x86_64 -D new && chmod +x new/OpaqsRustySamtools
+          sha256sum new/OpaqsRustySamtools; new/OpaqsRustySamtools version | head -1
       - name: HG002 reads (Genome in a Bottle), 4 Mb of chromosome 20
         run: |
           W=/dev/shm/w; mkdir $W; S=$PWD/samtools-1.25/samtools
@@ -41,4 +53,4 @@ jobs:
           $S collate -@ 4 -o mix.bam in.bam; $S fixmate -@ 4 -m mix.bam f.bam; $S sort -@ 4 -o mate.bam f.bam; rm f.bam
           $S view -@ 4 -C -T ref.fa -o in.cram in.bam; $S view -c in.bam; ls -l; df -h /dev/shm | tail -1; lscpu | grep -E 'Model name|^CPU\(s\)'
       - name: Measure
-        run: bash .github/speed.sh "$PWD/samtools-1.25/samtools" "$PWD/OpaqsRustySamtools-1.0.4/OpaqsRustySamtools" /dev/shm/w ${{ matrix.group }}
+        run: bash .github/speed.sh "$PWD/samtools-1.25/samtools" "$PWD/OpaqsRustySamtools-1.0.4/OpaqsRustySamtools" "$PWD/new/OpaqsRustySamtools" /dev/shm/w ${{ matrix.group }}

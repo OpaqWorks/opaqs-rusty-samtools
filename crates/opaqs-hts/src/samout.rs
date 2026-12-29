@@ -492,21 +492,36 @@ impl<'a> SamOut<'a> {
             return Ok(());
         };
         while let Some(t) = l.next(all) {
-            let r = match (&t, &mut self.sink) {
-                (Ok(t), Sink::Plain(hf)) => hf.hwrite(&t.text).map(|_| ()),
+            let r = match (t, &mut self.sink) {
+                (Ok(t), Sink::Plain(hf)) => l.write(t, hf).and_then(|t| {
+                    let Some(t) = t else {
+                        return Ok(());
+                    };
+                    hf.hwrite(&t.text)?;
+                    l.done(t);
+                    Ok(())
+                }),
                 // the blocks end where they end when the lines come one by one
-                (Ok(t), Sink::Bgzf(bg)) => t
-                    .lines()
-                    .try_for_each(|x| bg.flush_try(x.len()).and_then(|()| bg.write(x))),
+                (Ok(t), Sink::Bgzf(bg)) => {
+                    let r = t
+                        .lines()
+                        .try_for_each(|x| bg.flush_try(x.len()).and_then(|()| bg.write(x)));
+                    l.done(t);
+                    r
+                }
                 _ => Err(Errno::Inval),
             };
             if let Err(e) = r {
                 l.fail();
                 return Err(e);
             }
-            if let Ok(t) = t {
-                l.done(t);
-            }
+        }
+        if all
+            && let Sink::Plain(hf) = &mut self.sink
+            && let Err(e) = l.settle(hf)
+        {
+            l.fail();
+            return Err(e);
         }
         Ok(())
     }

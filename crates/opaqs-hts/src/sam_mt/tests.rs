@@ -373,3 +373,37 @@ fn a_failed_write_is_told_and_ends_the_output() {
         }
     }
 }
+
+/// A file on disk that takes nothing: the worker's failure is told by a later call, stays
+/// with the `hFILE` for its close, and nothing is counted as under way after it.
+#[test]
+fn a_failed_write_of_a_worker_is_told() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("x.sam");
+    std::fs::write(&path, b"old").expect("write");
+    let mut h = header();
+    let mut r = Rng(11);
+    let recs: Vec<Bam1> = (0..2000).map(|i| record(&mut r, &mut h, i)).collect();
+    for threads in [1, 4] {
+        let mut hf = HFileW::over_file(File::open(&path).expect("open to read"));
+        let mut l = FormatBehind::new(&Pool::new(threads).expect("pool"));
+        let mut told = None;
+        for b in &recs {
+            assert_ne!(l.push(&h, b), Taken::No);
+        }
+        while told.is_none()
+            && let Some(t) = l.next(true)
+        {
+            match l.write(t.expect("lines"), &mut hf) {
+                Ok(left) => assert!(left.is_none(), "a file on disk is the workers'"),
+                Err(e) => told = Some(e),
+            }
+        }
+        let told = told.or_else(|| l.settle(&mut hf).err());
+        assert!(told.is_some());
+        l.fail();
+        assert_eq!(l.settle(&mut hf), Ok(()));
+        assert_eq!(hf.close().err(), told);
+        assert_eq!(std::fs::read(&path).expect("read"), b"old");
+    }
+}

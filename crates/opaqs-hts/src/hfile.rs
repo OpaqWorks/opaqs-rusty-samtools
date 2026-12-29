@@ -521,6 +521,8 @@ pub struct HFile<'a> {
     /// How far the position of the file lies behind `offset`: bytes passed by without being
     /// read ([`HFile::pass_unread`]). The buffer is empty then.
     owed: u64,
+    /// How often the buffer was given up for a seek.
+    reading: u64,
 }
 
 /// Where the bytes of an input stop.
@@ -554,6 +556,8 @@ impl std::fmt::Debug for HFile<'_> {
 }
 
 const CHUNK: usize = 1 << 16;
+/// The most [`HFile::look_ahead`] asks the file for beyond what is wanted.
+const MOST_AT_ONCE: usize = 1 << 20;
 
 /// The buffer htslib gives a pipe (`blksize`, hfile.c:656): so far back a stream can be read
 /// again, and so far ahead its reader can jump.
@@ -658,6 +662,25 @@ impl<'a> HFile<'a> {
         HFile::new(Src::Mem(data, 0))
     }
 
+    /// The same without a copy: `data` is the buffer, all of it fetched.
+    pub(crate) fn over(data: Vec<u8>) -> HFile<'static> {
+        let mut h = HFile::new(Src::Mem(Vec::new(), 0));
+        h.end = data.len();
+        h.buf = data;
+        h
+    }
+
+    /// What [`HFile::over`] was given, as long as nothing was read behind its end.
+    pub(crate) fn into_buffer(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Stays the same as long as the bytes seen through [`HFile::look_ahead`] are those the
+    /// reads will get: a seek may have the file read again.
+    pub(crate) fn reading(&self) -> u64 {
+        self.reading
+    }
+
     /// A stream that cannot seek (`hdopen` of a pipe).
     pub fn stream(r: &'a mut dyn Read) -> Self {
         Self::new(Src::Stream(r))
@@ -688,6 +711,7 @@ impl<'a> HFile<'a> {
             look: Look::Ask { opened: false },
             path: None,
             owed: 0,
+            reading: 0,
         }
     }
 
@@ -779,7 +803,7 @@ impl<'a> HFile<'a> {
     }
 
     fn read_ahead(&mut self, n: usize) {
-        let n = n.max(CHUNK);
+        let mut n = n.max(CHUNK);
         if let Look::Ask { opened } = self.look {
             let on_disk = match &self.src {
                 Src::File(f) => is_disk_file(f),
@@ -796,6 +820,10 @@ impl<'a> HFile<'a> {
         }
         if self.look == Look::Fetched {
             return;
+        }
+        if self.look == Look::Free {
+            // the further ahead, the longer the file will be read on
+            n = n.max(self.ahead.min(MOST_AT_ONCE));
         }
         self.catch_up();
         self.make_room(n);
@@ -1034,6 +1062,7 @@ impl<'a> HFile<'a> {
         }
         let p = r?;
         (self.pos, self.end) = (0, 0);
+        self.reading += 1;
         self.owed = 0;
         self.step = CHUNK;
         self.ahead = 0;
@@ -1280,6 +1309,39 @@ impl<'a> HFileW<'a> {
         self.offset + self.buf.len() as u64
     }
 
+    #[cfg(test)]
+    pub(crate) fn over_file(f: File) -> Self {
+        Self {
+            sink: WSink::File(f),
+            buf: Vec::new(),
+            capacity: 1,
+            has_errno: None,
+            offset: 0,
+        }
+    }
+
+    /// A second handle on the file, with the same position, for a worker thread that writes
+    /// to it while this `hFILE` does not. `None` for anything but a file on disk: a pipe
+    /// can keep its writer waiting.
+    pub(crate) fn second_handle(&self) -> Option<File> {
+        match &self.sink {
+            WSink::File(f) if is_disk_file(f) => f.try_clone().ok(),
+            _ => None,
+        }
+    }
+
+    /// Are there bytes in the buffer?
+    pub(crate) fn is_waiting(&self) -> bool {
+        !self.buf.is_empty()
+    }
+
+    /// `n` bytes were written through the second handle, and then that went wrong.
+    pub(crate) fn written_by_other(&mut self, n: usize, e: Option<Errno>) -> Result<(), Errno> {
+        self.offset += n as u64;
+        self.has_errno = e.or(self.has_errno);
+        e.map_or(Ok(()), Err)
+    }
+
     fn backend_write(&mut self, data: &[u8]) -> Result<(), Errno> {
         let r = match &mut self.sink {
             WSink::File(f) => std::io::Write::write_all(f, data),
@@ -1312,7 +1374,7 @@ impl<'a> HFileW<'a> {
     }
 
     /// `flush_buffer`.
-    fn flush_buffer(&mut self) -> Result<(), Errno> {
+    pub(crate) fn flush_buffer(&mut self) -> Result<(), Errno> {
         if !self.buf.is_empty() {
             let b = std::mem::take(&mut self.buf);
             let r = self.backend_write(&b);

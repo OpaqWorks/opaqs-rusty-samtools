@@ -21,9 +21,12 @@ static PAIR: [u8; 1 << 16] = {
 };
 
 /// The record in `b`, its tags and its read group (`RG:Z:rg`) included; false, with nothing
-/// said, for a record that `bam_set1` would refuse or shorten: it is asked then.
+/// said, for a record that `bam_set1` would refuse or shorten: it is asked then. The first
+/// `from` bytes of the data stay, they are other records'.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn set_record(
     b: &mut Bam1,
+    from: usize,
     name: &[u8],
     a: &SetAln<'_>,
     seq: &[u8],
@@ -59,7 +62,7 @@ pub(super) fn set_record(
     }
     let nuls = 4 - l_name % 4;
     let d = &mut b.data;
-    d.clear();
+    d.truncate(from);
     let all = l_name + nuls + a.cigar.len() * 4 + l_seq.div_ceil(2) + l_seq + aux.len() + l_rg + 4;
     if !crate::room::grow(d, all) {
         return false;
@@ -165,7 +168,9 @@ mod tests {
             let rg = (rnd(2) == 0).then_some(&b"group"[..]);
             let (mut got, mut want) = (Bam1::default(), Bam1::default());
             got.data.resize(rnd(300) as usize, 7);
-            let ok = set_record(&mut got, &name, &a, &seq, q, &aux, rg);
+            let from = rnd(1 + got.data.len() as u64) as usize;
+            let ok = set_record(&mut got, from, &name, &a, &seq, q, &aux, rg);
+            assert!(got.data.drain(..from).all(|b| b == 7));
             let mut said = Vec::new();
             let r = {
                 let mut log = Log::new(&mut said);

@@ -15,6 +15,7 @@
 //! store ends up as if the reader had decoded the slice. A slice that did not decode without
 //! a word, or whose answers have changed, is decoded by the reader as ever.
 use super::decode::{self, CompHdr, DecodeCtx, RefView, Slice, SliceHdr};
+use super::ready::{Built, Names, Pile};
 use super::refs::{Fetch, RefStore};
 use crate::header::SamHdr;
 use crate::hfile::HFile;
@@ -154,6 +155,8 @@ pub(super) struct Planner<'p> {
     pub so_coord: bool,
     /// Whether a slice with this `ref_seq_id`, start and span is in the range.
     pub inside: &'p dyn Fn(i32, i64, i64) -> bool,
+    /// For the reads of the slices, when it is reads the reader wants.
+    pub names: Option<Arc<Names>>,
 }
 
 impl Planner<'_> {
@@ -310,24 +313,31 @@ impl RefSide for Early {
 /// A slice in a worker's hands: its bytes in the file and what it takes to decode it.
 pub(super) struct Task {
     pub raw: Vec<u8>,
+    /// [`HFile::reading`] when they were seen.
+    pub reading: u64,
     pub ctx: DecodeCtx,
     pub decode_md: i32,
     pub comp: Arc<CompHdr>,
     /// The `ref_seq_start` of its container.
     pub start: i64,
     pub refs: Early,
+    /// For its reads, when they are wanted.
+    pub names: Option<Arc<Names>>,
+    pub pile: Pile,
 }
 
 /// A slice as `cram_decode_slice` leaves it.
 pub(super) struct EarlySlice {
     /// Its bytes in the file.
     raw: Vec<u8>,
+    reading: u64,
     ctx: DecodeCtx,
     /// The header and `s->decode_md` as the slice was read.
     hdr: SliceHdr,
     decode_md: i32,
     slice: Slice,
     refs: Early,
+    names: Option<Arc<Names>>,
 }
 
 impl Task {
@@ -336,7 +346,8 @@ impl Task {
         let mut said = Vec::new();
         let mut log = Log::new(&mut said);
         log.verbose = i32::MAX;
-        let mut hf = HFile::from_bytes(self.raw.clone());
+        let len = self.raw.len();
+        let mut hf = HFile::over(self.raw);
         let (c, mut refs) = (&self.ctx, self.refs);
         let mut slice = decode::read_slice(
             &mut hf,
@@ -346,14 +357,26 @@ impl Task {
             &mut None,
             &mut log,
         )?;
-        let whole = hf.tell() == self.raw.len() as u64;
+        let whole = hf.tell() == len as u64;
+        let raw = hf.into_buffer();
         // the decoding turns it off when the tags are not wanted
         let (hdr, decode_md) = (slice.hdr.clone(), slice.decode_md);
+        let mut spare = self.pile.spare();
+        spare.lend(&mut slice);
         let r = decode::decode_slice(c, &mut refs, &self.comp, self.start, &mut slice, &mut log);
         // unsorted from here on: the store would have gone another way
         let turned = !refs.unsorted && refs.ops.iter().any(|o| matches!(o, Op::Unsorted));
-        (r == 0 && said.is_empty() && !turned && whole).then_some(EarlySlice {
-            raw: self.raw,
+        if r != 0 || !said.is_empty() || turned || !whole {
+            return None;
+        }
+        if let Some(names) = &self.names {
+            slice.max_rec = hdr.num_records.max(0) as usize;
+            slice.built = Built::of(&mut slice, c.required_fields, names, spare);
+        }
+        Some(EarlySlice {
+            names: self.names,
+            raw,
+            reading: self.reading,
             ctx: self.ctx,
             hdr,
             decode_md,
@@ -370,7 +393,9 @@ impl EarlySlice {
     /// from [`EarlySlice::blocks_again`].
     pub(super) fn read(&self, hf: &mut HFile<'_>, decode_md: i32) -> Option<Slice> {
         let n = self.raw.len();
-        if self.decode_md != decode_md || hf.look_ahead(n).get(..n) != Some(&self.raw[..]) {
+        let seen = hf.reading() == self.reading;
+        let there = hf.look_ahead(n).get(..n)?;
+        if self.decode_md != decode_md || !(seen || there == &self.raw[..]) {
             return None;
         }
         hf.skip(n);
@@ -392,8 +417,19 @@ impl EarlySlice {
     }
 
     /// Is the decoded slice what the reader would make of it now, under `ctx`?
-    pub(super) fn holds(&self, ctx: &DecodeCtx, live: &Live<'_>) -> bool {
-        *ctx == self.ctx && self.refs.still(live)
+    pub(super) fn holds(
+        &self,
+        ctx: &DecodeCtx,
+        live: &Live<'_>,
+        names: Option<&Arc<Names>>,
+    ) -> bool {
+        // the reads are there only as this reader wants them, with these very names
+        let same = match (&self.slice.built, &self.names, names) {
+            (None, ..) => true,
+            (_, Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        };
+        same && *ctx == self.ctx && self.refs.still(live)
     }
 
     /// The slice [`EarlySlice::read`] has given, decoded, when it [`EarlySlice::holds`]: what
@@ -417,15 +453,22 @@ impl EarlySlice {
         let (curr_rec, max_rec) = (s.curr_rec, s.max_rec);
         *s = self.slice;
         (s.curr_rec, s.max_rec) = (curr_rec, max_rec);
+        if let Some(b) = &mut s.built {
+            b.raw = self.raw;
+            #[cfg(test)]
+            BUILT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
         #[cfg(test)]
         ADOPTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         0
     }
 }
 
-/// How many slices the readers took from workers.
+/// How many slices the readers took from workers, and how many of them with their reads.
 #[cfg(test)]
 static ADOPTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static BUILT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 #[cfg(test)]
 mod tests;

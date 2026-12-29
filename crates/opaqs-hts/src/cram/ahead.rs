@@ -12,9 +12,10 @@
 //!
 //! Where the reference of a slice is at hand, the worker goes on and decodes its records
 //! too ([`super::early`]); the blocks are handed out one by one where it is not.
-use super::decode::{self, CompHdr};
+use super::decode::{self, CompHdr, Slice};
 use super::early::{EarlySlice, Plan, Planner, Task};
 use super::io::{self, Block};
+use super::ready::Pile;
 use crate::hfile::HFile;
 use crate::log::Log;
 use crate::tpool::{Pool, Seat, Ticket};
@@ -53,6 +54,11 @@ impl Early {
     pub(super) fn take(&mut self) -> Option<Block> {
         self.used = true;
         self.ticket.take()?.wait().ok().flatten()
+    }
+
+    /// Has the block been asked for?
+    pub(super) fn was_used(&self) -> bool {
+        self.used
     }
 }
 
@@ -158,6 +164,8 @@ pub(super) struct Ahead {
     /// The content ids of the blocks the reader had uncompressed so far: with
     /// `required_fields` it does not want them all.
     wanted: HashSet<i32>,
+    /// The slices the reader is done with.
+    pile: Pile,
 }
 
 impl Ahead {
@@ -177,6 +185,7 @@ impl Ahead {
             waited: false,
             stopped: false,
             wanted: HashSet::new(),
+            pile: Pile::default(),
         }
     }
 
@@ -305,13 +314,18 @@ impl Ahead {
         let Some(raw) = hf.look_ahead(skip + to).get(skip..skip + to) else {
             return false;
         };
+        let mut own = self.pile.bytes();
+        own.extend_from_slice(raw);
         let task = Task {
-            raw: raw.to_vec(),
+            raw: own,
+            reading: hf.reading(),
             ctx: c.clone(),
             decode_md: reader.decode_md,
             comp,
             start: self.start,
             refs,
+            names: reader.names.clone(),
+            pile: self.pile.clone(),
         };
         self.bytes += bytes;
         let job = self.seat.pool.submit(move || task.run());
@@ -439,8 +453,16 @@ impl Ahead {
     }
 
     /// Which blocks of a slice the reader made use of.
-    pub(super) fn learn(&mut self, blocks: &[Block]) {
-        self.wanted
-            .extend(blocks.iter().filter(|b| b.early.used).map(|b| b.content_id));
+    pub(super) fn learn(&mut self, s: &Slice) {
+        if let Some(b) = &s.built {
+            self.wanted.extend(&b.wanted);
+        }
+        let used = s.sb.blocks.iter().filter(|b| b.early.used);
+        self.wanted.extend(used.map(|b| b.content_id));
+    }
+
+    /// The reader is done with `s`: a worker lets it go.
+    pub(super) fn done_with(&self, s: Slice) {
+        self.pile.put(s, self.seat.pool.threads());
     }
 }

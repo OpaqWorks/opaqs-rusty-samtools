@@ -1,7 +1,7 @@
 //! CRAM files read with worker threads and without: the same calls give the same records,
 //! return values and messages, whatever the reference is and whatever is wrong with the
 //! file; and the workers' slices are in fact taken.
-use super::ADOPTED;
+use super::{ADOPTED, BUILT};
 use crate::cram::encode::watch;
 use crate::hfile::StdinSource;
 use crate::htsfile::HtsFile;
@@ -320,12 +320,13 @@ fn slices_decoded_by_workers_are_the_readers() {
     let dir = tmp.path();
     let mut r = Rng(0x00c0_ffee);
     let seqs = reference(dir, &mut r);
-    let kinds: [&[(&str, &str)]; 6] = [
+    let kinds: [&[(&str, &str)]; 7] = [
         &[],
         &[("no_ref", "1")],
         &[("embed_ref", "1")],
         &[("embed_ref", "2")],
         &[("multi_seq_per_slice", "1")],
+        &[("lossy_names", "1")],
         &[("version", "2.1"), ("slices_per_container", "3")],
     ];
     for sorted in [true, false] {
@@ -338,7 +339,10 @@ fn slices_decoded_by_workers_are_the_readers() {
             // 30 slices, read with three pools; a sorted file's slices of several contigs
             // mostly find a sequence gone from memory again, and those of a file without an
             // order are all handed out (so short is the file) when few are loaded
+            let built = BUILT.load(Ordering::Relaxed);
             let taken = same(dir, None, false, &what);
+            // the workers have made the reads of every one
+            assert_eq!(BUILT.load(Ordering::Relaxed) - built, taken, "{what}");
             let has = |o: &str| kind.iter().any(|k| k.0 == o);
             let several = has("multi_seq_per_slice");
             let few = if sorted {

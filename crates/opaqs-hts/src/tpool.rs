@@ -9,7 +9,8 @@
 //!
 //! * [`Ticket::wait`] runs the closure on the calling thread when no worker has begun it.
 //!   So nothing can wait for a worker that does not come (none could be started, all are
-//!   busy waiting themselves): there is no deadlock to construct.
+//!   busy waiting themselves): there is no deadlock to construct. When one has, the caller
+//!   does other jobs until the result is there.
 //! * A ticket that is dropped withdraws its closure; a closure that already runs is left to
 //!   finish and its result is thrown away. Closures own their input, so nothing dangles.
 //! * The last clone of a `Pool` to go stops the workers and joins them. No closure blocks
@@ -21,6 +22,7 @@
 //!
 //! Threads are started one by one as work comes in, so `-@ 64` on a file of three blocks
 //! starts three.
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -104,9 +106,41 @@ struct Queue {
 struct Shared {
     q: Mutex<Queue>,
     more: Condvar,
+    /// There are processors enough for the workers and one more.
+    room: bool,
+}
+
+thread_local! {
+    /// This thread is a worker, or does a worker's job while it waits.
+    static AT_WORK: Cell<bool> = const { Cell::new(false) };
+}
+
+impl Shared {
+    /// Does the next job on this thread, which has to wait for a worker: with few threads
+    /// the one that waits is as good as another worker. False when there is none, or on a
+    /// thread that is at work already (jobs do not pile up on its stack), or when the
+    /// workers need every processor: then it only comes late to its own work (view, sort
+    /// and CRAM writing with `-@ 4` on 4 processors took 3 to 9 % longer).
+    fn help(&self) -> bool {
+        if !self.room || AT_WORK.get() {
+            return false;
+        }
+        let t = {
+            let mut g = lock(&self.q);
+            g.input.pop_front().or_else(|| g.jobs.pop_front())
+        };
+        let Some(t) = t else {
+            return false;
+        };
+        AT_WORK.set(true);
+        t.run();
+        AT_WORK.set(false);
+        true
+    }
 }
 
 fn worker(s: &Shared) {
+    AT_WORK.set(true);
     let mut g = lock(&s.q);
     loop {
         if g.stop {
@@ -249,6 +283,7 @@ impl Pool {
                     stop: false,
                 }),
                 more: Condvar::new(),
+                room: std::thread::available_parallelism().is_ok_and(|n| n.get() > threads),
             }),
             threads,
             files: [AtomicUsize::new(0), AtomicUsize::new(0)],
@@ -312,7 +347,10 @@ impl Pool {
         if wake {
             s.more.notify_one();
         }
-        Ticket { slot }
+        Ticket {
+            slot,
+            pool: Arc::clone(s),
+        }
     }
 }
 
@@ -344,6 +382,7 @@ pub fn for_each<T: Send>(threads: usize, items: Vec<T>, f: impl Fn(T) + Sync) {
 /// A claim on the result of one closure.
 pub struct Ticket<T> {
     slot: Arc<Slot<T>>,
+    pool: Arc<Shared>,
 }
 
 impl<T> std::fmt::Debug for Ticket<T> {
@@ -364,6 +403,12 @@ impl<T> Ticket<T> {
                 State::Done(v) => return Ok(v),
                 State::Panicked | State::Gone => return Err(Panicked),
                 s @ (State::Running | State::Queued(_)) => *g = s,
+            }
+            drop(g);
+            let helped = self.pool.help();
+            g = lock(&self.slot.state);
+            if helped || !matches!(*g, State::Running) {
+                continue;
             }
             g = self
                 .slot
@@ -547,6 +592,38 @@ pub(crate) mod tests {
             }
             // (the closure owned a clone of the pool: it is released before the result)
             assert_eq!(outer.wait(), Ok(42));
+        });
+    }
+
+    /// Who waits for a worker does the jobs behind it meanwhile, if there is a processor
+    /// for it, and not otherwise.
+    #[test]
+    fn the_one_who_waits_helps() {
+        in_time(60, || {
+            let here = std::thread::current().id();
+            for room in [true, false] {
+                let mut p = pool(1);
+                let shared = Arc::get_mut(&mut p.0).and_then(|i| Arc::get_mut(&mut i.shared));
+                shared.expect("no worker yet").room = room;
+                let (begun, has_begun) = std::sync::mpsc::channel();
+                let (tx, rx) = std::sync::mpsc::channel();
+                // the only worker is held up until the job behind has run, or for a while
+                let first = p.submit(move || {
+                    begun.send(()).expect("send");
+                    rx.recv_timeout(Duration::from_millis(if room { 50_000 } else { 200 }))
+                        .is_ok()
+                });
+                has_begun.recv().expect("begun");
+                let second = p.submit(move || {
+                    tx.send(()).ok();
+                    std::thread::current().id()
+                });
+                assert_eq!(first.wait(), Ok(room));
+                if room {
+                    assert_eq!(second.wait(), Ok(here));
+                }
+                assert!(!AT_WORK.get());
+            }
         });
     }
 

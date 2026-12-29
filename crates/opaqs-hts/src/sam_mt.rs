@@ -12,12 +12,14 @@
 //!   there it reads and parses itself, with everything there is to say about it. The
 //!   reference names are looked up by the reader, in the header it has at that moment.
 use crate::header::SamHdr;
-use crate::hfile::HFile;
-use crate::log::Log;
+use crate::hfile::{HFile, HFileW};
+use crate::log::{Errno, Log};
 use crate::record::{Bam1, Core};
 use crate::sam::{Names, format_named, parse_named};
 use crate::tpool::{Pool, Seat, Ticket};
 use std::collections::VecDeque;
+use std::fs::File;
+use std::io::Write as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Record bytes formatted by the first job of a file, and by one in full swing: the first
@@ -155,7 +157,22 @@ pub(crate) struct FormatBehind {
     /// How many bytes make the next job.
     batch: usize,
     jobs: VecDeque<Ticket<Option<Text>>>,
+    /// Lines to be written when the file is back.
+    waiting: Vec<Text>,
+    out: Out,
     failed: bool,
+}
+
+/// Who writes the lines to the file.
+enum Out {
+    /// Not found out yet.
+    Ask,
+    /// The caller: it is no file on disk.
+    Caller,
+    /// The workers, one after the other; nobody at the moment.
+    Here(File),
+    /// One of them does: it gives the file back, the lines, and what went wrong.
+    Away(Ticket<(File, Vec<Text>, Option<Errno>)>),
 }
 
 /// What [`FormatBehind::push`] did with a record.
@@ -177,6 +194,8 @@ impl FormatBehind {
             filling: Records::default(),
             batch: FIRST_BATCH,
             jobs: VecDeque::new(),
+            waiting: Vec::new(),
+            out: Out::Ask,
             failed: false,
         }
     }
@@ -238,11 +257,71 @@ impl FormatBehind {
         self.spare.put(t.text);
     }
 
+    /// Has a worker write these lines to `hf`, behind all that is written so far: with real
+    /// files the caller's thread had a fifth of its time in that. Gives them back when the
+    /// caller is to write them. A failure is told by a later call.
+    pub(crate) fn write(&mut self, t: Text, hf: &mut HFileW<'_>) -> Result<Option<Text>, Errno> {
+        if matches!(self.out, Out::Ask) {
+            self.out = hf.second_handle().map_or(Out::Caller, Out::Here);
+        }
+        if matches!(self.out, Out::Caller) {
+            return Ok(Some(t));
+        }
+        if hf.is_waiting() {
+            // the header, or a line the caller has made itself
+            self.settle(hf)?;
+            hf.flush_buffer()?;
+        }
+        self.waiting.push(t);
+        self.write_on(hf, false)?;
+        Ok(None)
+    }
+
+    /// Waits until the workers have written all there is.
+    pub(crate) fn settle(&mut self, hf: &mut HFileW<'_>) -> Result<(), Errno> {
+        self.write_on(hf, true)
+    }
+
+    fn write_on(&mut self, hf: &mut HFileW<'_>, all: bool) -> Result<(), Errno> {
+        loop {
+            match std::mem::replace(&mut self.out, Out::Caller) {
+                Out::Away(k) => {
+                    if !(all || k.is_ready() || self.waiting.len() > self.seat.share(1)) {
+                        self.out = Out::Away(k);
+                        return Ok(());
+                    }
+                    let (file, lines, e) = k.wait().map_err(|_| Errno::Inval)?;
+                    self.out = Out::Here(file);
+                    let n = lines.iter().map(|t| t.text.len()).sum();
+                    for t in lines {
+                        self.done(t);
+                    }
+                    hf.written_by_other(n, e)?;
+                }
+                Out::Here(mut file) if !self.waiting.is_empty() => {
+                    let lines = std::mem::take(&mut self.waiting);
+                    self.out = Out::Away(self.seat.pool.submit_input(move || {
+                        let r = lines.iter().try_for_each(|t| file.write_all(&t.text));
+                        (file, lines, r.err().map(|e| Errno::from_io(&e)))
+                    }));
+                    if !all {
+                        return Ok(());
+                    }
+                }
+                o => {
+                    self.out = o;
+                    return Ok(());
+                }
+            }
+        }
+    }
+
     /// After a write error: what is under way is forgotten, and so is every later record.
     /// Without threads they would never have been read.
     pub(crate) fn fail(&mut self) {
         self.failed = true;
         self.jobs.clear();
+        self.waiting.clear();
         self.filling = Records::default();
     }
 

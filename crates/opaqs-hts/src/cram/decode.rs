@@ -530,6 +530,9 @@ pub struct Slice {
     pub ref_end: i64,
     /// The reference between those two is known to have no `N`.
     pub no_n: bool,
+    /// Its reads, made by the worker that decoded it; the buffers above are then empty, all
+    /// but `crecs`.
+    pub(super) built: Option<super::ready::Built>,
 }
 
 impl Slice {
@@ -553,6 +556,7 @@ impl Slice {
             ref_start: 0,
             ref_end: 0,
             no_n: false,
+            built: None,
         }
     }
 
