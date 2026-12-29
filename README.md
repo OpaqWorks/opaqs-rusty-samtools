@@ -33,10 +33,11 @@ short and long reads, and on whole genomes:
 The whole-genome runs were made with the build before 1.0.0; later versions were compared on
 smaller real data.
 
-On Linux (x86-64) all tests pass, and 29 commands on each of samtools' own test files gave the
-answers of samtools 1.25 built on the same machine: 8,780 the same, 20 different as described in
-the list of differences, 7 not compared because they took more than 10 seconds. The same
-comparison runs again with every change of the source. The program has not been run on macOS.
+On Linux (x86-64) all 623 tests pass, and 29 commands on each of samtools' own test files gave the
+answers of samtools 1.25 built on the same machine (version 1.0.4): 8,778 the same, 20 different as
+described in the list of differences, 9 not compared: 3 took more than 10 seconds, 6 need more
+memory than that machine has, in samtools too. The same comparison runs again with every change of
+the source. The program has not been run on macOS.
 
 ## What differs on purpose
 
@@ -73,8 +74,7 @@ Compared with samtools 1.25 for Windows on one PC (Core i9-9900K), less time is 
 | `view -C` (write CRAM) | -9 % | +2 % |
 
 Short runs on files of 26 to 116 MB, versions 1.0.0 and 1.0.1, `view` to SAM
-and CRAM writing 1.0.4. A `sort -n` of a 7 GB BAM with two
-threads took 540 s, samtools 574 s.
+and CRAM writing 1.0.4. A `sort -n` of a 7 GB BAM with two threads took 540 s, samtools 574 s.
 
 ## Speed on Linux
 
