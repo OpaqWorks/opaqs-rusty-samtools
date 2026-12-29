@@ -6,7 +6,7 @@ code of its own, nothing to install.
 | | |
 |---|---|
 | Translated from | [samtools](https://github.com/samtools/samtools) **1.25** and the parts of [htslib](https://github.com/samtools/htslib) 1.25 it needs |
-| Version of this program | 1.0.4 (its own count, not a samtools version) |
+| Version of this program | 1.0.5 (its own count, not a samtools version) |
 | Official samtools | [github.com/samtools/samtools](https://github.com/samtools/samtools) |
 
     OpaqsRustySamtools view -b -o out.bam in.sam
@@ -33,8 +33,8 @@ short and long reads, and on whole genomes:
 The whole-genome runs were made with the build before 1.0.0; later versions were compared on
 smaller real data.
 
-On Linux (x86-64) all 623 tests pass, and 29 commands on each of samtools' own test files gave the
-answers of samtools 1.25 built on the same machine (version 1.0.4): 8,778 the same, 20 different as
+On Linux (x86-64) all 626 tests pass, and 29 commands on each of samtools' own test files gave the
+answers of samtools 1.25 built on the same machine (version 1.0.5): 8,778 the same, 20 different as
 described in the list of differences, 9 not compared: 3 took more than 10 seconds, 6 need more
 memory than that machine has, in samtools too. The same comparison runs again with every change of
 the source. The program has not been run on macOS.
@@ -113,16 +113,16 @@ The program is called `OpaqsRustySamtools` and leaves an installed samtools as i
 
 **Red Hat, Rocky, Alma, Fedora, Amazon Linux** (or `yum` in place of `dnf`):
 
-    sudo dnf install https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.4/opaqs-rusty-samtools-1.0.4-1.x86_64.rpm
+    sudo dnf install https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.5/opaqs-rusty-samtools-1.0.5-1.x86_64.rpm
 
 **Debian, Ubuntu:**
 
-    curl -fsSLO https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.4/opaqs-rusty-samtools_1.0.4-1_amd64.deb
-    sudo apt install ./opaqs-rusty-samtools_1.0.4-1_amd64.deb
+    curl -fsSLO https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.5/opaqs-rusty-samtools_1.0.5-1_amd64.deb
+    sudo apt install ./opaqs-rusty-samtools_1.0.5-1_amd64.deb
 
 **Any Linux with glibc 2.28 or newer, without installing:**
 
-    curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.4/OpaqsRustySamtools-1.0.4-linux-x86_64.tar.gz | tar -xz
+    curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.5/OpaqsRustySamtools-1.0.5-linux-x86_64.tar.gz | tar -xz
 
 The Linux files are for x86-64. The packages are not signed; the release page lists their checksums.
 
