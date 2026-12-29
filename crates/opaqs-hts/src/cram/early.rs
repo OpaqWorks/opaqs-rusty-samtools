@@ -320,8 +320,11 @@ pub(super) struct Task {
 
 /// A slice as `cram_decode_slice` leaves it.
 pub(super) struct EarlySlice {
+    /// Its bytes in the file.
+    raw: Vec<u8>,
     ctx: DecodeCtx,
-    /// `s->decode_md` as the slice was read.
+    /// The header and `s->decode_md` as the slice was read.
+    hdr: SliceHdr,
     decode_md: i32,
     slice: Slice,
     refs: Early,
@@ -333,7 +336,7 @@ impl Task {
         let mut said = Vec::new();
         let mut log = Log::new(&mut said);
         log.verbose = i32::MAX;
-        let mut hf = HFile::from_bytes(self.raw);
+        let mut hf = HFile::from_bytes(self.raw.clone());
         let (c, mut refs) = (&self.ctx, self.refs);
         let mut slice = decode::read_slice(
             &mut hf,
@@ -343,13 +346,16 @@ impl Task {
             &mut None,
             &mut log,
         )?;
+        let whole = hf.tell() == self.raw.len() as u64;
         // the decoding turns it off when the tags are not wanted
-        let decode_md = slice.decode_md;
+        let (hdr, decode_md) = (slice.hdr.clone(), slice.decode_md);
         let r = decode::decode_slice(c, &mut refs, &self.comp, self.start, &mut slice, &mut log);
         // unsorted from here on: the store would have gone another way
         let turned = !refs.unsorted && refs.ops.iter().any(|o| matches!(o, Op::Unsorted));
-        (r == 0 && said.is_empty() && !turned).then_some(EarlySlice {
+        (r == 0 && said.is_empty() && !turned && whole).then_some(EarlySlice {
+            raw: self.raw,
             ctx: self.ctx,
+            hdr,
             decode_md,
             slice,
             refs,
@@ -358,33 +364,48 @@ impl Task {
 }
 
 impl EarlySlice {
-    /// The slice the reader has read and is to decode under `ctx`: `None` when it has to
-    /// do it itself (nothing has happened then), otherwise what `cram_decode_slice`
-    /// returns, everything done to `s` and to the store that it does.
-    pub(super) fn adopt(
-        self,
-        ctx: &DecodeCtx,
-        s: &mut Slice,
-        live: &mut Live<'_>,
-        log: &mut Log<'_>,
-    ) -> Option<i32> {
-        let mine = &self.slice;
-        let same = *ctx == self.ctx
-            && s.decode_md == self.decode_md
-            && s.hdr == mine.hdr
-            && s.sb.blocks.len() == mine.sb.blocks.len()
-            && (s.sb.blocks.iter().zip(&mine.sb.blocks)).all(|(a, b)| a.crc_part == b.crc_part)
-            && self.refs.still(live);
-        if !same {
+    /// What `cram_read_slice` does for the reader when the slice is the one at `hf`: the
+    /// position moves behind it, and there was nothing to say about its bytes, which are the
+    /// same. Then the slice as it was read, but without its blocks: they are here, or come
+    /// from [`EarlySlice::blocks_again`].
+    pub(super) fn read(&self, hf: &mut HFile<'_>, decode_md: i32) -> Option<Slice> {
+        let n = self.raw.len();
+        if self.decode_md != decode_md || hf.look_ahead(n).get(..n) != Some(&self.raw[..]) {
             return None;
         }
+        hf.skip(n);
+        Some(Slice::new(self.hdr.clone(), Vec::new(), decode_md))
+    }
+
+    /// The slice [`EarlySlice::read`] has given, whole: for a reader that decodes it itself.
+    pub(super) fn blocks_again(self) -> Option<Slice> {
+        let mut said = Vec::new();
+        let c = &self.ctx;
+        decode::read_slice(
+            &mut HFile::from_bytes(self.raw),
+            c.major,
+            c.ignore_md5,
+            self.decode_md,
+            &mut None,
+            &mut Log::new(&mut said),
+        )
+    }
+
+    /// Is the decoded slice what the reader would make of it now, under `ctx`?
+    pub(super) fn holds(&self, ctx: &DecodeCtx, live: &Live<'_>) -> bool {
+        *ctx == self.ctx && self.refs.still(live)
+    }
+
+    /// The slice [`EarlySlice::read`] has given, decoded, when it [`EarlySlice::holds`]: what
+    /// `cram_decode_slice` returns, everything done to `s` and to the store that it does.
+    pub(super) fn adopt(self, s: &mut Slice, live: &mut Live<'_>, log: &mut Log<'_>) -> i32 {
         for op in self.refs.ops {
             match op {
                 Op::Get(id, start, end, _, v) => {
                     let given = Some(v.data);
                     let got = (live.store).get_ref_given(live.hdr, id, start, end, given, log);
                     if got.is_none() {
-                        return Some(-1);
+                        return -1;
                     }
                 }
                 Op::Len(..) => {}
@@ -398,7 +419,7 @@ impl EarlySlice {
         (s.curr_rec, s.max_rec) = (curr_rec, max_rec);
         #[cfg(test)]
         ADOPTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Some(0)
+        0
     }
 }
 

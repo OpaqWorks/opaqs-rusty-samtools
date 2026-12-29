@@ -1026,14 +1026,23 @@ impl<'a> CramReader<'a> {
                     early = a.slice_at(at);
                 }
             }
-            let Some(mut s) = decode::read_slice(
+            // a slice that a worker has, or is about to have, is read and checked by it
+            let early = early.and_then(|t| t.wait().ok().flatten());
+            let (given, early) = early
+                .and_then(|e| Some((e.read(&mut self.hf, decode_md)?, e)))
+                .unzip();
+            let mut s = if let Some(s) = given {
+                s
+            } else if let Some(s) = decode::read_slice(
                 &mut self.hf,
                 self.major,
                 self.ignore_md5,
                 decode_md,
                 &mut self.ahead,
                 log,
-            ) else {
+            ) {
+                s
+            } else {
                 return false;
             };
             let slice_num = {
@@ -1053,12 +1062,20 @@ impl<'a> CramReader<'a> {
                 Some(false) => continue,
                 None => {}
             }
-            let early = early.and_then(|t| t.wait().ok().flatten());
-            let done = early.and_then(|e| {
+            let mut done = None;
+            if let Some(e) = early {
                 let ctx = self.decode_ctx();
                 let (hdr, store) = (&mut self.header, &mut self.store);
-                e.adopt(&ctx, &mut s, &mut Live { hdr, store }, log)
-            });
+                let mut live = Live { hdr, store };
+                if e.holds(&ctx, &live) {
+                    done = Some(e.adopt(&mut s, &mut live, log));
+                } else if let Some(whole) = e.blocks_again() {
+                    (s.hdr, s.sb) = (whole.hdr, whole.sb);
+                } else {
+                    // it was read by the worker, from the same bytes
+                    return false;
+                }
+            }
             let r = done.unwrap_or_else(|| {
                 if let Some(a) = &self.ahead {
                     a.hand_out(&mut s.sb.blocks, all);

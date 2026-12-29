@@ -20,8 +20,10 @@ use crate::tpool::{Pool, Seat, Ticket};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// Record bytes formatted by one job.
-const BATCH: usize = 1 << 16;
+/// Record bytes formatted by the first job of a file, and by one in full swing: the first
+/// lines come soon, and later the workers are not woken more often than it pays.
+const FIRST_BATCH: usize = 1 << 14;
+const BATCH: usize = 1 << 19;
 /// Text parsed by one job.
 const CHUNK: usize = 1 << 15;
 /// Less text than this is parsed sooner than handed over.
@@ -150,8 +152,21 @@ pub(crate) struct FormatBehind {
     seat: Seat,
     spare: Spare,
     filling: Records,
+    /// How many bytes make the next job.
+    batch: usize,
     jobs: VecDeque<Ticket<Option<Text>>>,
     failed: bool,
+}
+
+/// What [`FormatBehind::push`] did with a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Taken {
+    /// The caller is to format it, after the lines that are under way.
+    No,
+    /// It waits for others.
+    Kept,
+    /// It went to the workers with those before it: time to look what they have done.
+    Sent,
 }
 
 impl FormatBehind {
@@ -160,16 +175,16 @@ impl FormatBehind {
             seat: Seat::writer(pool),
             spare: Spare::default(),
             filling: Records::default(),
+            batch: FIRST_BATCH,
             jobs: VecDeque::new(),
             failed: false,
         }
     }
 
-    /// Takes the record over; `false` when the caller is to format it (after the lines
-    /// that are under way).
-    pub(crate) fn push(&mut self, h: &SamHdr, b: &Bam1) -> bool {
+    /// Takes the record over, or leaves it to the caller.
+    pub(crate) fn push(&mut self, h: &SamHdr, b: &Bam1) -> Taken {
         if !formats(b) {
-            return false;
+            return Taken::No;
         }
         let (c, f) = (&b.core, &mut self.filling);
         f.bytes.extend_from_slice(&b.data);
@@ -182,10 +197,12 @@ impl FormatBehind {
             f.bytes.extend_from_slice(h.target_name(c.mtid as usize));
         }
         f.recs.push((*c, [data, own, f.bytes.len()]));
-        if f.bytes.len() >= BATCH {
-            self.submit();
+        if f.bytes.len() < self.batch {
+            return Taken::Kept;
         }
-        true
+        self.batch = (2 * self.batch).min(BATCH);
+        self.submit();
+        Taken::Sent
     }
 
     fn submit(&mut self) {

@@ -533,6 +533,29 @@ pub struct Slice {
 }
 
 impl Slice {
+    /// A slice that is read and not decoded.
+    pub(super) fn new(hdr: SliceHdr, blocks: Vec<Block>, decode_md: i32) -> Self {
+        Self {
+            last_apos: hdr.ref_seq_start,
+            max_rec: 0,
+            hdr,
+            sb: SliceBlocks::new(blocks),
+            crecs: Vec::new(),
+            cigar: Vec::new(),
+            seqs: Vec::new(),
+            quals: Vec::new(),
+            names: Vec::new(),
+            aux: Vec::new(),
+            curr_rec: 0,
+            data_series: 0,
+            decode_md,
+            rf: None,
+            ref_start: 0,
+            ref_end: 0,
+            no_n: false,
+        }
+    }
+
     /// The bytes a name or the qualities of a record point into (`CramRecord::name_src`,
     /// `qual_src`).
     pub fn source<'s>(&'s self, src: u32, own: &'s [u8]) -> &'s [u8] {
@@ -576,25 +599,7 @@ pub(super) fn read_slice(
         }
         blocks.push(b);
     }
-    Some(Slice {
-        last_apos: hdr.ref_seq_start,
-        max_rec: 0,
-        hdr,
-        sb: SliceBlocks::new(blocks),
-        crecs: Vec::new(),
-        cigar: Vec::new(),
-        seqs: Vec::new(),
-        quals: Vec::new(),
-        names: Vec::new(),
-        aux: Vec::new(),
-        curr_rec: 0,
-        data_series: 0,
-        decode_md,
-        rf: None,
-        ref_start: 0,
-        ref_end: 0,
-        no_n: false,
-    })
+    Some(Slice::new(hdr, blocks, decode_md))
 }
 
 /// `cram_dependent_data_series`: Err when a block fails to uncompress.

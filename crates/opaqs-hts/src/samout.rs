@@ -22,7 +22,7 @@ use crate::index::IdxFmt;
 use crate::log::{Errno, Log};
 use crate::record::{BAM_FUNMAP, Bam1};
 use crate::sam::sam_format1;
-use crate::sam_mt::FormatBehind;
+use crate::sam_mt::{FormatBehind, Taken};
 use crate::tpool::Pool;
 use std::io::Write;
 
@@ -678,10 +678,10 @@ impl<'a> SamOut<'a> {
                         // the caller knows since the call that said so
                         return Err(Some(Errno::Io));
                     }
-                    let taken = l.push(h, b);
-                    self.collect(!taken).map_err(Some)?;
-                    if taken {
-                        return Ok(());
+                    match l.push(h, b) {
+                        Taken::Kept => return Ok(()),
+                        Taken::Sent => return self.collect(false).map_err(Some),
+                        Taken::No => self.collect(true).map_err(Some)?,
                     }
                 }
                 if sam_format1(h, b, &mut self.line, log).is_err() {
