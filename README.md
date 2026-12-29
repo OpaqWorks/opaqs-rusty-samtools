@@ -86,28 +86,29 @@ gcc `-O2`, libdeflate), less time is better:
 
 | Command | 1 thread, CPU time | `-@ 4`, elapsed time |
 |---|---|---|
-| `consensus` | -52 % | -60 % |
-| `stats` | -43 % | -50 % |
-| `mpileup -B` | -27 % | (no threads) |
-| `view -b` of a CRAM, not compressed | -18 % | -22 % |
-| `flagstat` | -1 % | -19 % |
-| `index` | 0 % | -17 % |
-| `depth` | -3 % | -14 % |
-| `sort -n` | -22 % | -8 % |
-| `view -C` (write CRAM) | -7 % | -8 % |
+| `consensus` | -51 % | -58 % |
+| `stats` | -34 % | -40 % |
+| `mpileup -B` | -35 % | (no threads) |
+| `fastq` | -7 % | -29 % |
+| `flagstat` | -4 % | -19 % |
+| `view -b` of a CRAM, not compressed | -14 % | -18 % |
+| `index` | -3 % | -18 % |
+| `sort -n` | -23 % | -13 % |
+| `view` to SAM | -7 % | -12 % |
+| `view -C` (write CRAM) | -8 % | -9 % |
+| `depth` | -1 % | -9 % |
 | `markdup` | -5 % | -6 % |
-| `view` to SAM | -1 % | -5 % |
-| `view -b` | -3 % | -3 % |
-| `fastq` | +5 % | -2 % |
-| `view -c` of a CRAM | -16 % | +1 % |
-| `sort` | -1 % | **+6 %** |
+| `view -b` | -6 % | -4 % |
+| `sort` | -4 % | -3 % |
+| `view -c` of a CRAM | -35 % | **+5 %** |
 
-Version 1.25-R6, 1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup`,
+Version 1.25-R7, 1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup`,
 `consensus` and `depth` on half a megabase), median of 7 runs with each program in turn, files in
-memory, on GitHub's shared machines with 4 cores (this time AMD EPYC 9V74; `consensus`, `mpileup`,
-`depth` and the reading of CRAM on Intel Xeon 8573C). From one machine to another the same
-comparison moves by 5 to 20 points: on an Intel Xeon 6975P-C `sort` was at -1 % and `view` to SAM
-at -9 % (release 5). `.github/speed.sh` repeats the measurement.
+memory, on GitHub's shared machines with 4 cores (this time Intel Xeon 6975P-C; the sorts, `markdup`
+and `fastq` on AMD EPYC 9V74; `consensus`, `mpileup`, `depth` and the reading of CRAM on AMD EPYC
+7763). From one machine to another the same comparison moves by 5 to 20 points: on an AMD EPYC 9V45
+`view -c` of a CRAM was at -5 % and `view` to SAM at -2 %. `.github/speed.sh` repeats the
+measurement.
 
 ## Installing
 
