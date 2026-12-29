@@ -8,12 +8,10 @@ pub fn readme(version: &str, compat: &str) -> String {
 Compatible with samtools {compat}. For Windows 10 and 11, 64 bit.
 
 One program file, nothing to install: put OpaqsRustySamtools.exe in a folder
-and call it as you call samtools:
+and call it as you call samtools (a copy named opsam.exe gives a short name):
 
     OpaqsRustySamtools view -b -o out.bam in.sam
     OpaqsRustySamtools help
-
-For a short name copy or rename the file to opsam.exe and call opsam.
 
 It is a port of samtools {compat} and of the parts of htslib it needs to the Rust
 language, published under the MIT licence (LICENSE). samtools and htslib are the
