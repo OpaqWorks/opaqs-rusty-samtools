@@ -84,20 +84,21 @@ gcc `-O2`, libdeflate), less time is better:
 | Command | 1 thread, CPU time | `-@ 4`, elapsed time |
 |---|---|---|
 | `consensus` | -51 % | -57 % |
-| `stats` | -45 % | -55 % |
+| `stats` | -44 % | -53 % |
 | `mpileup -B` | -35 % | (no threads) |
-| `sort -n` | -22 % | -8 % |
-| `view -b` | -7 % | -6 % |
-| `flagstat` | -6 % | -24 % |
-| `index` | -5 % | -25 % |
-| `markdup` | -5 % | -7 % |
-| `sort` | -1 % | +3 % |
-| `fastq` | +4 % | -5 % |
-| `view` to SAM | -4 % | **+12 %** |
-| `view -C` (write CRAM) | -4 % | **+24 %** |
-| `view -c` of a CRAM | -32 % | **+102 %** |
+| `sort -n` | -17 % | -6 % |
+| `view -b` | -4 % | -4 % |
+| `flagstat` | -2 % | -19 % |
+| `index` | -1 % | -19 % |
+| `markdup` | -1 % | -5 % |
+| `fastq` | -2 % | -5 % |
+| `sort` | +2 % | +4 % |
+| `view -C` (write CRAM) | -7 % | +5 % |
+| `view` to SAM | -1 % | **+16 %** |
+| `view -c` of a CRAM | -35 % | **+34 %** |
 
-1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup` and `consensus` on
+Version 1.0.3, 1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup`
+and `consensus` on
 half a megabase), median of 7 runs with each program in turn, files in memory, on GitHub's shared
 machines with 4 cores (AMD EPYC). `.github/speed.sh` repeats the measurement.
 
