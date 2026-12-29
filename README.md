@@ -6,7 +6,7 @@ code of its own, nothing to install.
 | | |
 |---|---|
 | Translated from | [samtools](https://github.com/samtools/samtools) **1.25** and the parts of [htslib](https://github.com/samtools/htslib) 1.25 it needs |
-| Version of this program | 1.0.5 (its own count, not a samtools version) |
+| Version of this program | **1.25-R6**: samtools 1.25, release 6 of this port in Rust (not a version of samtools itself) |
 | Official samtools | [github.com/samtools/samtools](https://github.com/samtools/samtools) |
 
     OpaqsRustySamtools view -b -o out.bam in.sam
@@ -33,8 +33,8 @@ short and long reads, and on whole genomes:
 The whole-genome runs were made with the build before 1.0.0; later versions were compared on
 smaller real data.
 
-On Linux (x86-64) all 626 tests pass, and 29 commands on each of samtools' own test files gave the
-answers of samtools 1.25 built on the same machine (version 1.0.5): 8,778 the same, 20 different as
+On Linux (x86-64) all 627 tests pass, and 29 commands on each of samtools' own test files gave the
+answers of samtools 1.25 built on the same machine (version 1.25-R6): 8,778 the same, 20 different as
 described in the list of differences, 9 not compared: 3 took more than 10 seconds, 6 need more
 memory than that machine has, in samtools too. The same comparison runs again with every change of
 the source. The program has not been run on macOS.
@@ -73,10 +73,10 @@ Compared with samtools 1.25 for Windows on one PC (Core i9-9900K), less time is 
 | `view -b` of a CRAM | -13 % | -23 % |
 | `view -c` of a CRAM | -12 % | -13 % |
 | `view -C` (write CRAM) | -9 % | -17 % |
-| `view` to a SAM file | -1 % | **+16 %** |
+| `view` to a SAM file | -3 % | -10 % |
 
-Short runs on files of 26 to 116 MB; the last four rows are version 1.0.5, the others 1.0.0 and
-1.0.1. A `sort -n` of a 7 GB BAM with two threads took 540 s, samtools 574 s.
+Short runs on files of 26 to 116 MB; the last row is version 1.25-R6, the three before it R5
+(then called 1.0.5), the others 1.0.0 and 1.0.1. A `sort -n` of a 7 GB BAM with two threads took 540 s, samtools 574 s.
 
 ## Speed on Linux
 
@@ -85,28 +85,28 @@ gcc `-O2`, libdeflate), less time is better:
 
 | Command | 1 thread, CPU time | `-@ 4`, elapsed time |
 |---|---|---|
-| `consensus` | -51 % | -57 % |
-| `stats` | -34 % | -39 % |
-| `mpileup -B` | -35 % | (no threads) |
-| `view -b` of a CRAM, not compressed | -11 % | -19 % |
-| `flagstat` | -4 % | -18 % |
-| `index` | -4 % | -18 % |
-| `fastq` | +2 % | -12 % |
-| `depth` | -2 % | -11 % |
-| `view -C` (write CRAM) | -9 % | -9 % |
-| `view` to SAM | -7 % | -9 % |
-| `sort -n` | -19 % | -8 % |
-| `markdup` | -8 % | -5 % |
-| `view -b` | -6 % | -4 % |
-| `view -c` of a CRAM | -33 % | -3 % |
-| `sort` | -4 % | -1 % |
+| `consensus` | -52 % | -60 % |
+| `stats` | -43 % | -50 % |
+| `mpileup -B` | -27 % | (no threads) |
+| `view -b` of a CRAM, not compressed | -18 % | -22 % |
+| `flagstat` | -1 % | -19 % |
+| `index` | 0 % | -17 % |
+| `depth` | -3 % | -14 % |
+| `sort -n` | -22 % | -8 % |
+| `view -C` (write CRAM) | -7 % | -8 % |
+| `markdup` | -5 % | -6 % |
+| `view` to SAM | -1 % | -5 % |
+| `view -b` | -3 % | -3 % |
+| `fastq` | +5 % | -2 % |
+| `view -c` of a CRAM | -16 % | +1 % |
+| `sort` | -1 % | **+6 %** |
 
-Version 1.0.5, 1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup`,
+Version 1.25-R6, 1.7 million real reads (HG002, 4 Mb of chromosome 20, a BAM of 166 MB; `mpileup`,
 `consensus` and `depth` on half a megabase), median of 7 runs with each program in turn, files in
-memory, on GitHub's shared machines with 4 cores (this time Intel Xeon 6975P-C; `consensus`,
-`mpileup`, `depth` and the reading of CRAM on AMD EPYC 9V74). From one machine to another the same
-comparison moves by 5 to 20 points: on an AMD EPYC 9V45 `view` to SAM was at -1 % and `sort` at
-+3 %. `.github/speed.sh` repeats the measurement.
+memory, on GitHub's shared machines with 4 cores (this time AMD EPYC 9V74; `consensus`, `mpileup`,
+`depth` and the reading of CRAM on Intel Xeon 8573C). From one machine to another the same
+comparison moves by 5 to 20 points: on an Intel Xeon 6975P-C `sort` was at -1 % and `view` to SAM
+at -9 % (release 5). `.github/speed.sh` repeats the measurement.
 
 ## Installing
 
@@ -117,16 +117,16 @@ The program is called `OpaqsRustySamtools` and leaves an installed samtools as i
 
 **Red Hat, Rocky, Alma, Fedora, Amazon Linux** (or `yum` in place of `dnf`):
 
-    sudo dnf install https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.5/opaqs-rusty-samtools-1.0.5-1.x86_64.rpm
+    sudo dnf install https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R6/opaqs-rusty-samtools-1.25-R6.x86_64.rpm
 
 **Debian, Ubuntu:**
 
-    curl -fsSLO https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.5/opaqs-rusty-samtools_1.0.5-1_amd64.deb
-    sudo apt install ./opaqs-rusty-samtools_1.0.5-1_amd64.deb
+    curl -fsSLO https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R6/opaqs-rusty-samtools_1.25-R6_amd64.deb
+    sudo apt install ./opaqs-rusty-samtools_1.25-R6_amd64.deb
 
 **Any Linux with glibc 2.28 or newer, without installing:**
 
-    curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.0.5/OpaqsRustySamtools-1.0.5-linux-x86_64.tar.gz | tar -xz
+    curl -fsSL https://github.com/OpaqWorks/opaqs-rusty-samtools/releases/download/v1.25-R6/OpaqsRustySamtools-1.25-R6-linux-x86_64.tar.gz | tar -xz
 
 The Linux files are for x86-64. The packages are not signed; the release page lists their checksums.
 
