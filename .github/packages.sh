@@ -9,12 +9,13 @@ TEXT="samtools 1.25 translated to pure Rust (independent project)"
 ABOUT="A port of samtools 1.25 and of the parts of htslib it needs to the Rust language.
  Commands, options and output are those of samtools 1.25; the differences are listed at
  https://github.com/OpaqWorks/opaqs-rusty-samtools
- The program is called OpaqsRustySamtools and does not touch an installed samtools.
+ The program is called OpaqsRustySamtools, or opsam for short, and does not touch an
+ installed samtools.
  It is not made or endorsed by the authors of samtools and htslib, whose work it is based
  on. It is not a medical device."
 
 # .deb
-D=$W/deb; install -Dm755 "$S/OpaqsRustySamtools" "$D/usr/bin/OpaqsRustySamtools"
+D=$W/deb; install -Dm755 "$S/OpaqsRustySamtools" "$D/usr/bin/OpaqsRustySamtools"; ln -s OpaqsRustySamtools "$D/usr/bin/opsam"
 for f in LICENSE LICENSE-samtools LICENSE-htslib THIRD-PARTY-LICENSES.txt README.txt; do install -Dm644 "$S/$f" "$D/usr/share/doc/$N/$f"; done
 { echo "Source: https://github.com/OpaqWorks/$N"; echo; cat "$S/LICENSE"; echo; cat "$S/THIRD-PARTY-LICENSES.txt"; } > "$D/usr/share/doc/$N/copyright"
 mkdir "$D/DEBIAN"; cat > "$D/DEBIAN/control" <<C
@@ -45,9 +46,11 @@ URL: https://github.com/OpaqWorks/$N
 $(sed 's/^ //' <<< "$ABOUT")
 %install
 install -Dm755 $S/OpaqsRustySamtools %{buildroot}/usr/bin/OpaqsRustySamtools
+ln -s OpaqsRustySamtools %{buildroot}/usr/bin/opsam
 for f in LICENSE LICENSE-samtools LICENSE-htslib THIRD-PARTY-LICENSES.txt README.txt; do install -Dm644 $S/\$f %{buildroot}/usr/share/doc/$N/\$f; done
 %files
 /usr/bin/OpaqsRustySamtools
+/usr/bin/opsam
 %dir /usr/share/doc/$N
 %doc /usr/share/doc/$N/README.txt
 %license /usr/share/doc/$N/LICENSE*

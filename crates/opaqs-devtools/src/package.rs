@@ -13,6 +13,8 @@ and call it as you call samtools:
     OpaqsRustySamtools view -b -o out.bam in.sam
     OpaqsRustySamtools help
 
+For a short name copy or rename the file to opsam.exe and call opsam.
+
 It is a port of samtools {compat} and of the parts of htslib it needs to the Rust
 language, published under the MIT licence (LICENSE). samtools and htslib are the
 work of Genome Research Ltd and others, under the MIT/Expat and BSD licences.

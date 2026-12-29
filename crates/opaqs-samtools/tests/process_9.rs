@@ -549,6 +549,9 @@ fn long_rows_of_operators_and_deep_groups_end_no_run() {
     bam_and_cram(p);
     let row = |c: &str, n: usize| c.repeat(n) + "1";
     for (e, n) in [
+        // (as long as goes on the main thread of Linux, with its smaller stack)
+        (row("!", 498), "8"),
+        (row("~", 498), "8"),
         (row("!", 20_000), "8"),
         (row("!", 20_001), "0"),
         (row("~", 20_000), "8"),
@@ -566,7 +569,18 @@ fn long_rows_of_operators_and_deep_groups_end_no_run() {
         ok(p, &["view", "-c", "-e", &nested(2_000), "x.bam"]).trim_end(),
         "2"
     );
-    for (link, n) in [("1<", 8_000), ("1==", 5_000), ("1&&", 5_000)] {
+    assert_eq!(
+        ok(p, &["view", "-c", "-e", &nested(245), "x.bam"]).trim_end(),
+        "2"
+    );
+    for (link, n) in [
+        ("1<", 249),
+        ("1==", 166),
+        ("1&&", 166),
+        ("1<", 8_000),
+        ("1==", 5_000),
+        ("1&&", 5_000),
+    ] {
         let e = row(link, n);
         let want = if link == "1<" { "0" } else { "8" };
         assert_eq!(

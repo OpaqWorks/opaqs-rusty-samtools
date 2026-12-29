@@ -95,7 +95,29 @@ impl<W: Write> Write for DieOnBrokenPipe<W> {
 /// C program has there.
 const STACK: usize = 64 << 20;
 
+/// Is there room for these arguments on the process's own thread? It has the usual 8 MiB on
+/// Linux, plenty for an expression as short as this; and glibc gives it memory in large
+/// pieces, but any other thread 4 KiB at a time (143,723 `mprotect` calls in a sort of 1.7
+/// million reads).
+fn room_here(longest: usize, limits: &str) -> bool {
+    let line = limits
+        .lines()
+        .find_map(|l| l.strip_prefix("Max stack size"));
+    let soft = line.and_then(|l| l.split_whitespace().next());
+    let enough = |s: &str| s == "unlimited" || s.parse().is_ok_and(|n: u64| n >= 8 << 20);
+    longest <= 500 && soft.is_some_and(enough)
+}
+
 fn main() {
+    if cfg!(target_os = "linux")
+        && let Ok(limits) = std::fs::read_to_string("/proc/self/limits")
+        && room_here(
+            std::env::args_os().map(|a| a.len()).max().unwrap_or(0),
+            &limits,
+        )
+    {
+        return samtools();
+    }
     let t = std::thread::Builder::new()
         .name("main".into())
         .stack_size(STACK)
@@ -162,4 +184,26 @@ fn samtools() {
     let _ = stdout.flush();
     let _ = stderr.flush();
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::room_here;
+
+    #[test]
+    fn the_main_thread_is_used_when_it_has_the_room() {
+        let limits = |soft: &str| {
+            format!(
+                "Limit                     Soft Limit           Hard Limit           Units     \n\
+                 Max cpu time              unlimited            unlimited            seconds   \n\
+                 Max stack size            {soft:<20} unlimited            bytes     \n"
+            )
+        };
+        assert!(room_here(40, &limits("8388608")));
+        assert!(room_here(500, &limits("unlimited")));
+        assert!(!room_here(501, &limits("unlimited")));
+        assert!(!room_here(40, &limits("8388607")));
+        assert!(!room_here(40, "Max cpu time unlimited\n"));
+        assert!(!room_here(40, ""));
+    }
 }

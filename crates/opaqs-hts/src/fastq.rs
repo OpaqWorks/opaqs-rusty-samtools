@@ -48,6 +48,44 @@ const UMI_TAGS: usize = 5;
 /// becomes `!`).
 const NT16_COMPLEMENT: &[u8; 16] = b"!TGKCYSBAWRDMHVN";
 
+/// The two letters for each byte of a sequence: as they are, and for a read from the reverse
+/// strand, where the second base comes first.
+static FORWARD: [[u8; 2]; 256] = letters(SEQ_NT16_STR, false);
+static REVERSE: [[u8; 2]; 256] = letters(NT16_COMPLEMENT, true);
+
+const fn letters(of: &[u8; 16], turned: bool) -> [[u8; 2]; 256] {
+    let mut t = [[0; 2]; 256];
+    let mut i = 0;
+    while i < t.len() {
+        let two = [of[i >> 4], of[i & 0xf]];
+        t[i] = if turned { [two[1], two[0]] } else { two };
+        i += 1;
+    }
+    t
+}
+
+/// Appends the letters of the `len` bases in `seq`, two to a byte.
+fn push_bases(out: &mut Vec<u8>, seq: &[u8], len: usize, reverse: bool) {
+    let (whole, last) = (&seq[..len / 2], seq.get(len / 2).filter(|_| len % 2 == 1));
+    let high = last.map(|b| usize::from(b >> 4));
+    if reverse {
+        out.extend(high.map(|h| NT16_COMPLEMENT[h]));
+    }
+    let from = out.len();
+    out.resize(from + 2 * whole.len(), 0);
+    let pairs = out[from..].as_chunks_mut::<2>().0;
+    if reverse {
+        for (p, &b) in pairs.iter_mut().zip(whole.iter().rev()) {
+            *p = REVERSE[usize::from(b)];
+        }
+    } else {
+        for (p, &b) in pairs.iter_mut().zip(whole) {
+            *p = FORWARD[usize::from(b)];
+        }
+        out.extend(high.map(|h| SEQ_NT16_STR[h]));
+    }
+}
+
 /// `fastq_state`.
 #[derive(Debug, Clone)]
 pub struct FastqState {
@@ -389,15 +427,9 @@ impl FastqState {
         out.push(b'\n');
         // Seq line
         let so = b.seq_offset();
-        let seqi = |i: usize| usize::from((d[so + (i >> 1)] >> ((!i & 1) << 2)) & 0xf);
-        if flag & BAM_FREVERSE != 0 {
-            for i in (0..len).rev() {
-                out.push(NT16_COMPLEMENT[seqi(i)]);
-            }
-        } else {
-            for i in 0..len {
-                out.push(SEQ_NT16_STR[seqi(i)]);
-            }
+        if len > 0 {
+            let seq = &d[so..so + len.div_ceil(2)];
+            push_bases(out, seq, len, flag & BAM_FREVERSE != 0);
         }
         // Qual line
         if self.nprefix == b'@' {
@@ -849,5 +881,26 @@ mod tests {
             read(&y, "@SRR1.3   ").1,
             "*\t4\t*\t0\t0\t*\t*\t0\t0\tAC\tII"
         );
+    }
+
+    /// Two at a time the bases are what they are one by one, for every byte and any length.
+    #[test]
+    fn bases_two_at_a_time() {
+        let bytes: Vec<u8> = (0..=255).collect();
+        for len in (0..40).chain([255, 256, 511, 512]) {
+            for from in [0, 1, 37, 200] {
+                let Some(seq) = bytes.get(from..from + usize::div_ceil(len, 2)) else {
+                    continue;
+                };
+                let base = |i: usize| usize::from((seq[i >> 1] >> ((!i & 1) << 2)) & 0xf);
+                let forward: Vec<u8> = (0..len).map(|i| SEQ_NT16_STR[base(i)]).collect();
+                let reverse: Vec<u8> = (0..len).rev().map(|i| NT16_COMPLEMENT[base(i)]).collect();
+                for (want, turned) in [(forward, false), (reverse, true)] {
+                    let mut out = b"@name\n".to_vec();
+                    push_bases(&mut out, seq, len, turned);
+                    assert_eq!(out[6..], want, "{len} from {from}, {turned}");
+                }
+            }
+        }
     }
 }
