@@ -54,8 +54,9 @@ impl std::fmt::Debug for Io<'_> {
     }
 }
 
-/// The OpaqsRustySamtools version.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The OpaqsRustySamtools version: [`SAMTOOLS_COMPAT`], and the count of this program for it
+/// (`build.rs`).
+pub const VERSION: &str = env!("OPAQS_VERSION");
 /// The samtools release this port follows.
 pub const SAMTOOLS_COMPAT: &str = "1.25";
 

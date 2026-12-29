@@ -343,7 +343,7 @@ dependencies = [
 
 [[package]]
 name = "opaqs-samtools"
-version = "1.0.6"
+version = "1.25.0-R6"
 dependencies = [
  "anyhow",
  "crossterm",

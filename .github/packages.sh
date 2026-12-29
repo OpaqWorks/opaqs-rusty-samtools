@@ -19,7 +19,7 @@ for f in LICENSE LICENSE-samtools LICENSE-htslib THIRD-PARTY-LICENSES.txt README
 { echo "Source: https://github.com/OpaqWorks/$N"; echo; cat "$S/LICENSE"; echo; cat "$S/THIRD-PARTY-LICENSES.txt"; } > "$D/usr/share/doc/$N/copyright"
 mkdir "$D/DEBIAN"; cat > "$D/DEBIAN/control" <<C
 Package: $N
-Version: $V-1
+Version: $V
 Architecture: amd64
 Maintainer: Opaq <292795265+OpaqWorks@users.noreply.github.com>
 Installed-Size: $(du -sk "$D/usr" | cut -f1)
@@ -31,13 +31,13 @@ Description: $TEXT
  $ABOUT
 C
 find "$D" -exec touch -hd @$SOURCE_DATE_EPOCH {} +
-dpkg-deb --root-owner-group -Zxz --build "$D" "$OUT/${N}_$V-1_amd64.deb"
+dpkg-deb --root-owner-group -Zxz --build "$D" "$OUT/${N}_${V}_amd64.deb"
 
 # .rpm
 cat > "$W/p.spec" <<C
 Name: $N
-Version: $V
-Release: 1
+Version: ${V%-*}
+Release: ${V#*-}
 Summary: $TEXT
 License: MIT AND BSD-3-Clause AND Zlib AND bzip2-1.0.6
 URL: https://github.com/OpaqWorks/$N
